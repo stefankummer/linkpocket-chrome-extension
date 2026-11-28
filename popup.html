@@ -293,29 +293,6 @@
 							<span class="material-symbols-outlined add-current-icon">add_circle</span>
 						</button>
 
-						<!-- Recently saved links -->
-						<section
-							class="home-section hidden"
-							id="homeRecentSection">
-							<div class="home-section-head">
-								<span
-									class="home-section-title"
-									data-i18n="recent"
-									>Recent</span
-								>
-								<button
-									type="button"
-									class="home-section-more"
-									data-goto-filter="recent">
-									<span data-i18n="seeAll">See all</span>
-									<span class="material-symbols-outlined">chevron_right</span>
-								</button>
-							</div>
-							<div
-								class="links-list home-list"
-								id="homeRecentList"></div>
-						</section>
-
 						<!-- Favorites -->
 						<section
 							class="home-section hidden"
@@ -337,6 +314,29 @@
 							<div
 								class="links-list home-list"
 								id="homeFavoritesList"></div>
+						</section>
+
+						<!-- Recently saved links -->
+						<section
+							class="home-section hidden"
+							id="homeRecentSection">
+							<div class="home-section-head">
+								<span
+									class="home-section-title"
+									data-i18n="recent"
+									>Recent</span
+								>
+								<button
+									type="button"
+									class="home-section-more"
+									data-goto-filter="recent">
+									<span data-i18n="seeAll">See all</span>
+									<span class="material-symbols-outlined">chevron_right</span>
+								</button>
+							</div>
+							<div
+								class="links-list home-list"
+								id="homeRecentList"></div>
 						</section>
 					</div>
 				</div>
@@ -830,15 +830,15 @@
 					</div>
 
 					<div class="settings-row count-row">
-						<span class="material-symbols-outlined settings-row-icon">history</span>
+						<span class="material-symbols-outlined settings-row-icon">bookmark</span>
 						<label
 							class="count-label"
-							for="recentCountSelect"
-							data-i18n="recent"
-							>Recent</label
+							for="favoritesCountSelect"
+							data-i18n="favorites"
+							>Favorites</label
 						>
 						<select
-							id="recentCountSelect"
+							id="favoritesCountSelect"
 							class="count-select">
 							<option value="0">0</option>
 							<option value="1">1</option>
@@ -855,15 +855,15 @@
 					</div>
 
 					<div class="settings-row count-row">
-						<span class="material-symbols-outlined settings-row-icon">bookmark</span>
+						<span class="material-symbols-outlined settings-row-icon">history</span>
 						<label
 							class="count-label"
-							for="favoritesCountSelect"
-							data-i18n="favorites"
-							>Favorites</label
+							for="recentCountSelect"
+							data-i18n="recent"
+							>Recent</label
 						>
 						<select
-							id="favoritesCountSelect"
+							id="recentCountSelect"
 							class="count-select">
 							<option value="0">0</option>
 							<option value="1">1</option>

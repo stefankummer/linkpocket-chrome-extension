@@ -59,8 +59,8 @@ En haut, le bouton **Ajouter le site actuel** remplit le formulaire avec l'ongle
 courant et bascule sur Sauvegarder. Il est désactivé sur les pages non
 enregistrables (`chrome://`, `about:`, tout ce qui n'est pas `http(s)`).
 
-En dessous, deux sections alimentées par `/api/links` : **Récents** (derniers liens
-enregistrés) et **Favoris**. Chacune se dimensionne dans les réglages par un
+En dessous, deux sections alimentées par `/api/links`, dans cet ordre : **Favoris** puis
+**Récents** (derniers liens enregistrés). Chacune se dimensionne dans les réglages par un
 dropdown de 0 à 10 ; **0 masque la section** et n'émet aucune requête. Les deux
 listes sont mises en cache (`cachedHomeRecent`, `cachedHomeFavorites`) pour
 s'afficher avant la réponse du réseau. « Voir tout » ouvre la Bibliothèque sur le

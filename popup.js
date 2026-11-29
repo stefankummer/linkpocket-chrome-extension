@@ -137,6 +137,9 @@ const DEFAULT_SETTINGS = {
 	openInNewTab: true,
 	recentCount: DEFAULT_HOME_SECTION_SIZE,
 	favoritesCount: DEFAULT_HOME_SECTION_SIZE,
+	// false: the home screen lists the favorites and recent links of the
+	// current library only; true: those of every library.
+	homeAllLibraries: false,
 	contextMenuEnabled: true,
 	quickSavePortfolioId: null,
 	quickSaveFolderId: null,
@@ -323,6 +326,9 @@ class LinkPocketApp {
 		document.getElementById("contextMenuSetting").checked = this.settings.contextMenuEnabled !== false;
 		document.getElementById("recentCountSelect").value = String(this.settings.recentCount);
 		document.getElementById("favoritesCountSelect").value = String(this.settings.favoritesCount);
+		document.getElementById("homeAllLibrariesSetting").checked = this.settings.homeAllLibraries === true;
+		// With a single library there is nothing to choose between
+		document.getElementById("homeScopeSection").classList.toggle("hidden", this.portfolios.length <= 1);
 		this.closePalette();
 		this.showScreen("settingsScreen");
 		this.renderShortcutHint();
@@ -1401,8 +1407,8 @@ class LinkPocketApp {
 		}
 
 		const [recent, favorites] = await Promise.all([
-			recentCount ? this.fetchLinks(this.scoped({ per_page: recentCount })).catch(() => null) : null,
-			favoritesCount ? this.fetchLinks(this.scoped({ per_page: favoritesCount, favorite: 1 })).catch(() => null) : null,
+			recentCount ? this.fetchLinks(this.homeScoped({ per_page: recentCount })).catch(() => null) : null,
+			favoritesCount ? this.fetchLinks(this.homeScoped({ per_page: favoritesCount, favorite: 1 })).catch(() => null) : null,
 		]);
 
 		// `per_page` is honoured by recent API versions only — slice defensively
@@ -1469,6 +1475,11 @@ class LinkPocketApp {
 			return { ...params, portfolio_id: this.selectedPortfolioId };
 		}
 		return params;
+	}
+
+	/** Home sections follow the selected library unless set to show them all. */
+	homeScoped(params = {}) {
+		return this.settings.homeAllLibraries ? params : this.scoped(params);
 	}
 
 	/** The switcher only earns its space when there is something to switch to. */
@@ -2370,6 +2381,7 @@ class LinkPocketApp {
 			this.settings.contextMenuEnabled = document.getElementById("contextMenuSetting").checked;
 			this.settings.recentCount = this.normalizeSectionSize(document.getElementById("recentCountSelect").value);
 			this.settings.favoritesCount = this.normalizeSectionSize(document.getElementById("favoritesCountSelect").value);
+			this.settings.homeAllLibraries = document.getElementById("homeAllLibrariesSetting").checked;
 
 			// The draft is the truth — the render keeps it honest. The lookup only
 			// serves to pin the folder's own library, so the pair cannot disagree.

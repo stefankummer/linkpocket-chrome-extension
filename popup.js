@@ -98,7 +98,7 @@ const BUNDLED_MATERIAL_ICONS = new Set([
 	"lock", "login", "logout", "mail", "manage_accounts", "menu_book",
 	"movie", "music_note", "open_in_new", "photo_library", "public", "search",
 	"sell", "shopping_cart", "sports_esports", "swap_vert", "sync", "tune",
-	"work",
+	"view_sidebar", "work",
 ]);
 
 /** Default production API — overridable from the settings screen (EXT-32). */
@@ -143,7 +143,44 @@ const DEFAULT_SETTINGS = {
 	contextMenuEnabled: true,
 	quickSavePortfolioId: null,
 	quickSaveFolderId: null,
+	// What the toolbar icon opens: "popup" or "panel" (side panel / sidebar).
+	openMode: "popup",
 };
+
+/**
+ * The same page serves the popup and the side panel (`popup.html?mode=panel`,
+ * declared as `side_panel` on Chromium and `sidebar_action` on Firefox).
+ */
+const IS_SIDE_PANEL = new URLSearchParams(location.search).get("mode") === "panel";
+
+/**
+ * Pages a side panel may read. The popup gets activeTab when it opens; a panel
+ * stays open across tab switches, so it asks once for these optional hosts.
+ */
+const PAGE_ORIGINS = ["https://*/*", "http://*/*"];
+
+/** Firefox exposes its sidebar under `browser.*` only. */
+const firefoxSidebar = globalThis.browser?.sidebarAction || null;
+
+/** Chromium side panel (Chrome / Edge 116+) or Firefox sidebar (desktop only). */
+function sidePanelSupported() {
+	return !!(chrome.sidePanel?.open || firefoxSidebar?.open);
+}
+
+/**
+ * Open the side panel of a window. Must run inside a user gesture, before any
+ * await, or the browser refuses it.
+ */
+function openSidePanel(windowId) {
+	try {
+		if (chrome.sidePanel?.open) return chrome.sidePanel.open({ windowId: windowId ?? chrome.windows.WINDOW_ID_CURRENT });
+		if (firefoxSidebar?.open) return firefoxSidebar.open();
+	} catch (err) {
+		// Argument errors throw synchronously; callers only handle promises
+		return Promise.reject(err);
+	}
+	return Promise.reject(new Error("Side panel not supported"));
+}
 
 /** Select values are strings; numeric ids go back to the API as numbers. */
 function asId(value) {
@@ -203,6 +240,14 @@ class LinkPocketApp {
 		// Link handed over by the "Save to LinkPocket" context menu entry
 		this.pendingLink = null;
 
+		// Side panel state. The panel outlives tab switches, so it follows the
+		// active tab — unless the user is typing in the save form.
+		this.windowId = null;
+		this.pageAccess = !IS_SIDE_PANEL; // the popup always has activeTab
+		this.saveFormTouched = false;
+		this.followTabTimer = null;
+		this.uiReady = false;
+
 		// Command palette state
 		this.paletteOpen = false;
 		this.paletteResults = [];
@@ -223,14 +268,108 @@ class LinkPocketApp {
 	// ─── Init ─────────────────────────────────────────────────────────────────
 
 	async init() {
+		if (IS_SIDE_PANEL) document.documentElement.classList.add("side-panel");
+		chrome.windows?.getCurrent().then((win) => (this.windowId = win.id)).catch(() => {});
+		if (IS_SIDE_PANEL) this.watchAsSidePanel();
+
 		await this.loadSettings();
 		this.applyTheme();
 		this.applyLanguage();
 		await this.loadSession();
-		// Read before the first render: it decides which tab the popup opens on
-		this.pendingLink = await this.consumePendingLink();
+		if (IS_SIDE_PANEL) {
+			this.pageAccess = await chrome.permissions.contains({ origins: PAGE_ORIGINS }).catch(() => false);
+		}
+		// Read before the first render: it decides which tab the popup opens on.
+		// The side panel may already have claimed it through watchAsSidePanel().
+		this.pendingLink = (await this.consumePendingLink()) || this.pendingLink;
 		this.setupEventListeners();
+		this.uiReady = true;
 		this.checkAuthStatus();
+	}
+
+	/**
+	 * A popup is rebuilt on every open; the side panel stays up. It therefore
+	 * listens for what a fresh popup would have read on open: the active tab,
+	 * the page access permission and the "Save to LinkPocket" hand-over.
+	 */
+	watchAsSidePanel() {
+		const follow = () => {
+			clearTimeout(this.followTabTimer);
+			this.followTabTimer = setTimeout(() => this.followActiveTab(), 150);
+		};
+		const inThisWindow = (windowId) => this.windowId === null || windowId === this.windowId;
+
+		chrome.tabs.onActivated.addListener(({ windowId }) => inThisWindow(windowId) && follow());
+		chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+			if (!tab.active || !inThisWindow(tab.windowId)) return;
+			if (change.url || change.title || change.status === "complete") follow();
+		});
+
+		const onPermissions = async () => {
+			this.pageAccess = await chrome.permissions.contains({ origins: PAGE_ORIGINS }).catch(() => false);
+			follow();
+		};
+		chrome.permissions.onAdded?.addListener(onPermissions);
+		chrome.permissions.onRemoved?.addListener(onPermissions);
+
+		chrome.storage.onChanged.addListener(async (changes, area) => {
+			if (area !== "local" || !changes.pendingUrl?.newValue) return;
+			const link = await this.consumePendingLink();
+			if (!link) return;
+			this.pendingLink = link;
+			// Before the first render, checkAuthStatus() picks it up; logged out,
+			// the login handler does.
+			if (!this.uiReady || !this.apiKey) return;
+			this.showScreen("appScreen");
+			this.switchTab("save");
+			this.applyPendingLink();
+		});
+	}
+
+	/**
+	 * Side panel: re-read the active tab after a switch or a navigation. A
+	 * form the user is editing, or a context menu target, is left untouched.
+	 */
+	async followActiveTab() {
+		if (!this.apiKey) return;
+		const previous = `${this.currentTab?.url || ""}\n${this.currentTab?.title || ""}`;
+		try {
+			const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+			this.currentTab = this.isSavableTab(tab) ? tab : null;
+		} catch {
+			this.currentTab = null;
+		}
+
+		const keepForm = !!this.pendingLink || this.saveFormTouched;
+		// A title arriving after the URL counts too: the first fill may hold the URL
+		const moved = `${this.currentTab?.url || ""}\n${this.currentTab?.title || ""}` !== previous;
+
+		if (!keepForm && moved) {
+			// The previous page's details no longer describe anything
+			for (const id of ["linkUrl", "linkTitle", "linkDescription"]) {
+				document.getElementById(id).value = "";
+			}
+			document.getElementById("currentPageTitle").textContent = "—";
+			document.getElementById("currentPageUrl").textContent = "—";
+			const favicon = document.getElementById("currentFavicon");
+			favicon.style.display = "none";
+			favicon.nextElementSibling.style.display = "flex";
+		}
+
+		this.renderCurrentSiteCard({ form: !keepForm });
+		if (!keepForm && moved && this.settings.autoGetSelection) this.autoFillCurrentTab();
+	}
+
+	/** Side panel without page access: ask for it (needs the click's user gesture). */
+	requestPageAccess() {
+		chrome.permissions
+			.request({ origins: PAGE_ORIGINS })
+			.then((granted) => {
+				if (!granted) return;
+				this.pageAccess = true;
+				this.followActiveTab();
+			})
+			.catch(() => {});
 	}
 
 	/**
@@ -327,6 +466,9 @@ class LinkPocketApp {
 		document.getElementById("recentCountSelect").value = String(this.settings.recentCount);
 		document.getElementById("favoritesCountSelect").value = String(this.settings.favoritesCount);
 		document.getElementById("homeAllLibrariesSetting").checked = this.settings.homeAllLibraries === true;
+		document.getElementById("openModeSelect").value = this.settings.openMode === "panel" ? "panel" : "popup";
+		// Firefox for Android and older Chromium builds have no side panel
+		document.getElementById("openModeSection").classList.toggle("hidden", !sidePanelSupported());
 		// With a single library there is nothing to choose between
 		document.getElementById("homeScopeSection").classList.toggle("hidden", this.portfolios.length <= 1);
 		this.closePalette();
@@ -1152,7 +1294,8 @@ class LinkPocketApp {
 		if (this.settings.openInNewTab === false) chrome.tabs.update({ url: href });
 		else chrome.tabs.create({ url: href });
 
-		window.close();
+		// The side panel stays beside the page; only the popup is done here
+		if (!IS_SIDE_PANEL) window.close();
 	}
 
 	/**
@@ -1198,7 +1341,10 @@ class LinkPocketApp {
 	 * — on the home screen, and in the library for when the home tab is off —
 	 * and both copies always show the same page.
 	 */
-	renderCurrentSiteCard() {
+	renderCurrentSiteCard({ form = true } = {}) {
+		// Side panel without host access: the tab may well be savable, the panel
+		// just cannot read it yet — the card turns into the permission request.
+		const needsAccess = !this.currentTab && !this.pageAccess;
 		const cards = [
 			{ btn: "addCurrentBtn", url: "addCurrentUrl", img: "addCurrentFavicon" },
 			{ btn: "libraryAddCurrentBtn", url: "libraryAddCurrentUrl", img: "libraryAddCurrentFavicon" },
@@ -1209,6 +1355,17 @@ class LinkPocketApp {
 			const urlEl = document.getElementById(ids.url);
 			const img = document.getElementById(ids.img);
 			if (!btn || !urlEl || !img) continue;
+
+			const label = btn.querySelector("[data-i18n]");
+			if (label) label.textContent = this.t(needsAccess ? "allowPageAccess" : "addCurrentSite");
+
+			if (needsAccess) {
+				btn.disabled = false;
+				urlEl.textContent = this.t("allowPageAccessHint");
+				img.style.display = "none";
+				img.nextElementSibling.style.display = "flex";
+				continue;
+			}
 
 			if (!this.currentTab) {
 				btn.disabled = true;
@@ -1225,7 +1382,7 @@ class LinkPocketApp {
 			img.nextElementSibling.style.display = "none";
 		}
 
-		this.renderSaveFormAvailability();
+		if (form) this.renderSaveFormAvailability();
 	}
 
 	/**
@@ -1253,7 +1410,7 @@ class LinkPocketApp {
 
 		if (!savable) {
 			title.textContent = this.t("currentSiteUnavailable");
-			url.textContent = this.t("currentSiteUnavailableHint");
+			url.textContent = this.t(this.pageAccess ? "currentSiteUnavailableHint" : "allowPageAccessHint");
 			const favicon = document.getElementById("currentFavicon");
 			favicon.style.display = "none";
 			favicon.nextElementSibling.style.display = "flex";
@@ -1291,6 +1448,7 @@ class LinkPocketApp {
 	autoFillCurrentTab() {
 		const tab = this.currentTab;
 		if (!tab) return;
+		this.saveFormTouched = false;
 
 		document.getElementById("linkUrl").value = tab.url;
 		document.getElementById("linkTitle").value = tab.title || "";
@@ -1303,6 +1461,7 @@ class LinkPocketApp {
 		const faviconImg = document.getElementById("currentFavicon");
 		faviconImg.src = this.faviconUrlFor(tab.url);
 		faviconImg.style.display = "";
+		faviconImg.nextElementSibling.style.display = "none";
 
 		// EXT-33: complete title/description from the page's real meta
 		// tags, without ever blocking the instant tab.title prefill.
@@ -1923,6 +2082,7 @@ class LinkPocketApp {
 		this.selectedFolder = null;
 		// The context menu target has been dealt with: follow the tab again
 		this.pendingLink = null;
+		this.saveFormTouched = false;
 		this.renderPortfolioSelect(); // form.reset() blanks the native select
 		this.renderSelectedFolder();
 		this.renderSelectedTags();
@@ -2272,6 +2432,15 @@ class LinkPocketApp {
 			}
 		});
 
+		// Popup only: move to the side panel (shown when the browser has one)
+		const sidePanelBtn = document.getElementById("openSidePanelBtn");
+		sidePanelBtn.classList.toggle("hidden", IS_SIDE_PANEL || !sidePanelSupported());
+		sidePanelBtn.addEventListener("click", () => {
+			openSidePanel(this.windowId)
+				.then(() => window.close())
+				.catch((err) => this.showToast(err?.message || this.t("sidePanelFailed"), "error"));
+		});
+
 		document.getElementById("openDashboardBtn").addEventListener("click", () => {
 			chrome.tabs.create({ url: "https://linkpocket.app/dashboard" });
 		});
@@ -2295,6 +2464,7 @@ class LinkPocketApp {
 
 		// ── Save the page the user is on (home, and library when home is off) ──
 		const addCurrent = () => {
+			if (!this.currentTab && !this.pageAccess) return this.requestPageAccess();
 			if (!this.currentTab) return;
 			// Fill the form even when auto-fill is off: the intent is explicit here.
 			this.autoFillCurrentTab();
@@ -2374,6 +2544,13 @@ class LinkPocketApp {
 		});
 
 		document.getElementById("saveSettingsBtn").addEventListener("click", async () => {
+			const openMode = sidePanelSupported() && document.getElementById("openModeSelect").value === "panel" ? "panel" : "popup";
+			// Switching from the popup: open the panel right away, which must
+			// happen inside the click (user gesture), before any await.
+			const switchToPanel = openMode === "panel" && this.settings.openMode !== "panel" && !IS_SIDE_PANEL;
+			const panelOpening = switchToPanel ? openSidePanel(this.windowId).then(() => true, () => false) : null;
+			this.settings.openMode = openMode;
+
 			this.settings.language = document.getElementById("languageSelect").value;
 			this.settings.theme = document.getElementById("themeSelect").value;
 			this.settings.autoGetSelection = document.getElementById("autoGetSelection").checked;
@@ -2402,6 +2579,9 @@ class LinkPocketApp {
 			await this.loadHome();
 
 			this.showToast(this.t("settingsSaved") || "Settings saved");
+
+			// The panel now carries the extension: the popup steps aside
+			if (panelOpening && (await panelOpening)) window.close();
 		});
 
 		const shortcutsBtn = document.getElementById("shortcutsBtn");
@@ -2422,6 +2602,12 @@ class LinkPocketApp {
 		});
 
 		// ── Save form ──
+		// Typed by the user (programmatic fills fire no event): the side panel
+		// then stops replacing the form when the active tab changes.
+		document.getElementById("linkForm").addEventListener("input", () => {
+			this.saveFormTouched = true;
+		});
+
 		// AI buttons (Pro+ — visibility handled by updateAiUI)
 		document.getElementById("aiDescriptionBtn").addEventListener("click", () => this.aiGenerateDescription());
 		document.getElementById("aiTagsBtn").addEventListener("click", () => this.aiSuggestTags());
@@ -2465,8 +2651,10 @@ class LinkPocketApp {
 				this.linksLoaded = false;
 				this.homeLoaded = false;
 
-				// Job done: close the popup once the toast has been seen
-				setTimeout(() => window.close(), 900);
+				// Job done: close the popup once the toast has been seen. The side
+				// panel stays open and goes back home, where the new link shows.
+				if (IS_SIDE_PANEL) this.switchTab("home");
+				else setTimeout(() => window.close(), 900);
 			} catch (err) {
 				if (err.status === 401) {
 					await this.forgetSession();

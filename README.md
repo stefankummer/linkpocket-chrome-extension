@@ -9,7 +9,7 @@ bibliothèque de liens.
 |---------|------|
 | `manifest.json` | Manifest V3 : permissions, menu contextuel, raccourcis suggérés |
 | `background.js` | Service worker : menus contextuels, sauvegarde rapide, notifications |
-| `popup.html` / `popup.css` / `popup.js` | Interface du popup (400×600) |
+| `popup.html` / `popup.css` / `popup.js` | Interface du popup (400×600) et du panneau latéral (`popup.html?mode=panel`, pleine hauteur) |
 | `content.js` | Retour visuel injecté dans la page après une sauvegarde rapide |
 | `locales.js` | Traductions du popup **et** du service worker (en / fr / de) |
 | `_locales/` | Chaînes lues par Chrome (nom, description, menus) |
@@ -46,6 +46,38 @@ importe le même fichier (`importScripts('locales.js')`), donc les entrées du m
 contextuel et les notifications suivent la langue choisie — et non plus
 uniquement celle de l'interface du navigateur. `_locales/` ne sert plus qu'au
 `manifest.json` (nom, description, libellé de la commande).
+
+## Affichage : popup ou panneau latéral
+
+Réglage **Ouvrir LinkPocket dans** (`settings.openMode`, `"popup"` par défaut ou
+`"panel"`) : ce qu'ouvre l'icône de la barre d'outils — et le raccourci
+`_execute_action`. Le panneau est la même page que le popup, déclarée dans
+`side_panel.default_path` avec `?mode=panel` : `IS_SIDE_PANEL` pose la classe
+`side-panel` sur `<html>`, qui passe le `body` de 400×600 à 100 % × 100vh.
+
+- **Service worker** — `applyOpenMode()` (à l'installation, au démarrage et à
+  chaque écriture de `settings`) vide le popup (`action.setPopup({ popup: '' })`)
+  et active `sidePanel.setPanelBehavior({ openPanelOnActionClick: true })`, ou
+  l'inverse. Sans API `sidePanel` complète (Chrome < 116), tout reste en popup.
+- **Bascule** — choisir le panneau depuis le popup ouvre aussitôt le panneau
+  (`sidePanel.open()` doit partir dans le clic, avant tout `await`) puis ferme le
+  popup. En mode popup, un bouton de l'en-tête ouvre le panneau ponctuellement.
+- **Menu contextuel « Sauvegarder »** — `sidePanel.open()` exige le geste
+  utilisateur, qui ne survit pas à un `await` : après un réveil du service
+  worker, lire le réglage serait trop tard. L'identifiant de l'entrée porte donc
+  le mode (`saveToLinkPocket` / `saveToLinkPocket:panel`), et les menus sont
+  reconstruits à chaque changement de réglage. Le panneau, déjà ouvert ou non,
+  réclame le lien en attente dès qu'il est écrit (`storage.onChanged`).
+- **Le panneau reste ouvert** — ouvrir un lien ou enregistrer ne le ferme pas
+  (retour à l'Accueil après une sauvegarde). Il suit l'onglet actif
+  (`tabs.onActivated` / `onUpdated`) et remet à jour la carte « Ajouter le site
+  actuel » et le formulaire, sauf si l'utilisateur a commencé à le remplir ou
+  qu'un lien du menu contextuel est en attente.
+- **Accès aux pages** — `activeTab` ne vaut que pour l'onglet du clic. Le panneau
+  demande donc une fois les hôtes optionnels `https://*/*` et `http://*/*`
+  (`optional_host_permissions`, aucun avertissement à l'installation) : tant
+  qu'ils manquent et que l'onglet est illisible, la carte « Ajouter le site
+  actuel » devient « Autoriser l'accès à cette page ».
 
 ## Onglets
 

@@ -10,7 +10,12 @@ const DEFAULT_SETTINGS = {
     contextMenuEnabled: true,
     quickSavePortfolioId: null,
     quickSaveFolderId: null,
+    openMode: 'popup',
 };
+
+// "Save to LinkPocket" menu entry, one id per opening mode (see setupContextMenus)
+const SAVE_MENU = 'saveToLinkPocket';
+const SAVE_MENU_PANEL = 'saveToLinkPocket:panel';
 
 /** Settings as the popup writes them, with the defaults filled in. */
 async function loadSettings() {
@@ -47,8 +52,11 @@ function setupContextMenus() {
 
             const enabled = !!apiKey;
 
+            // The id carries the opening mode: after a service worker restart
+            // the click handler must know it synchronously (sidePanel.open needs the
+            // user gesture, which does not survive an await).
             chrome.contextMenus.create({
-                id: 'saveToLinkPocket',
+                id: settings.openMode === 'panel' && panelSupported() ? SAVE_MENU_PANEL : SAVE_MENU,
                 title: t('contextMenuSave', settings.language),
                 contexts: ['page', 'link'],
                 enabled: enabled,
@@ -69,6 +77,43 @@ function setupContextMenus() {
 chrome.runtime.onInstalled.addListener(setupContextMenus);
 chrome.runtime.onStartup.addListener(setupContextMenus);
 
+// ─── Opening mode: popup or side panel ──────────────────────────────────────
+
+/** setPanelBehavior() and open() both arrived in Chrome 116 (Edge 116). */
+function panelSupported() {
+    return !!(chrome.sidePanel?.open && chrome.sidePanel?.setPanelBehavior);
+}
+
+/**
+ * The toolbar icon opens the popup or the side panel, as chosen in the
+ * settings — the `_execute_action` shortcut follows the same path. Both
+ * settings outlive the service worker; they are re-applied at every start.
+ */
+async function applyOpenMode() {
+    const { openMode } = await loadSettings();
+    const panel = openMode === 'panel' && panelSupported();
+    await chrome.action.setPopup({ popup: panel ? '' : 'popup.html' }).catch(() => {});
+    if (chrome.sidePanel?.setPanelBehavior) {
+        await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: panel }).catch(() => {});
+    }
+}
+
+chrome.runtime.onInstalled.addListener(applyOpenMode);
+chrome.runtime.onStartup.addListener(applyOpenMode);
+
+/**
+ * Open the side panel of the tab's window; resolves to false when refused.
+ * Only works inside a user gesture: call it before the handler's first await.
+ */
+function openSidePanel(tab) {
+    try {
+        if (!panelSupported() || tab?.windowId === undefined) return Promise.resolve(false);
+        return chrome.sidePanel.open({ windowId: tab.windowId }).then(() => true, () => false);
+    } catch {
+        return Promise.resolve(false);
+    }
+}
+
 // Handle context menu clicks
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     const url = info.linkUrl || info.pageUrl || tab?.url;
@@ -78,7 +123,12 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     // the target page's own meta tags are the only honest source for that one.
     const title = info.linkUrl ? '' : tab?.title || '';
 
-    if (info.menuItemId === 'saveToLinkPocket') {
+    if (info.menuItemId === SAVE_MENU || info.menuItemId === SAVE_MENU_PANEL) {
+        // The side panel opens first, while the click still counts as a user
+        // gesture, and claims the link as soon as it is stored below.
+        const panel = info.menuItemId === SAVE_MENU_PANEL;
+        const panelOpened = panel ? openSidePanel(tab) : null;
+
         // Claimed by the popup on open (PENDING_LINK_TTL), which then opens on
         // the save form instead of the home screen.
         await chrome.storage.local.set({
@@ -88,7 +138,11 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
         });
 
         try {
-            await chrome.action.openPopup();
+            if (panel) {
+                if (!(await panelOpened)) throw new Error('Side panel refused');
+            } else {
+                await chrome.action.openPopup();
+            }
         } catch {
             // Some Chromium builds refuse openPopup() without a toolbar click:
             // say so rather than leaving the click with no visible outcome.
@@ -353,4 +407,5 @@ chrome.storage.onChanged.addListener((changes, namespace) => {
     if ((namespace === 'local' && changes.apiKey) || (namespace === 'sync' && changes.settings)) {
         setupContextMenus();
     }
+    if (namespace === 'sync' && changes.settings) applyOpenMode();
 });

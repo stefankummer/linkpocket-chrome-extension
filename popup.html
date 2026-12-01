@@ -105,6 +105,13 @@
 				</div>
 				<div class="app-header-right">
 					<button
+						id="openSidePanelBtn"
+						class="header-icon-btn hidden"
+						title="Open in side panel"
+						data-i18n-title="openSidePanel">
+						<span class="material-symbols-outlined">view_sidebar</span>
+					</button>
+					<button
 						id="openDashboardBtn"
 						class="header-icon-btn"
 						title="Open dashboard">
@@ -742,6 +749,36 @@
 							</option>
 						</select>
 					</div>
+				</div>
+
+				<div
+					class="settings-section"
+					id="openModeSection">
+					<div
+						class="settings-label"
+						data-i18n="openMode">
+						Open LinkPocket in
+					</div>
+					<div class="settings-row">
+						<span class="material-symbols-outlined settings-row-icon">view_sidebar</span>
+						<select id="openModeSelect">
+							<option
+								value="popup"
+								data-i18n="openModePopup">
+								A popup
+							</option>
+							<option
+								value="panel"
+								data-i18n="openModePanel">
+								The side panel
+							</option>
+						</select>
+					</div>
+					<p
+						class="settings-hint"
+						data-i18n="openModeHint">
+						What the toolbar icon opens.
+					</p>
 				</div>
 
 				<div class="settings-section">

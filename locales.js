@@ -48,6 +48,7 @@ const LOCALES = {
         viewNormal: 'Normal',
         viewCompact: 'Compact',
         viewList: 'List',
+        viewIcons: 'Icons',
         allLibraries: 'All libraries',
 
         // Home screen
@@ -225,6 +226,7 @@ const LOCALES = {
         viewNormal: 'Normal',
         viewCompact: 'Compact',
         viewList: 'Liste',
+        viewIcons: 'Icônes',
         allLibraries: 'Toutes les bibliothèques',
 
         // Home screen
@@ -402,6 +404,7 @@ const LOCALES = {
         viewNormal: 'Normal',
         viewCompact: 'Kompakt',
         viewList: 'Liste',
+        viewIcons: 'Symbole',
         allLibraries: 'Alle Bibliotheken',
 
         // Home screen

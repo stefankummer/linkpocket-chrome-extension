@@ -100,6 +100,10 @@ La Bibliothèque est une seule colonne qui défile (`#libraryScroll`) :
    `cachedHomeFavorites`) pour s'afficher avant la réponse du réseau. Elles ne
    s'affichent qu'avec le filtre **Tous** : filtrée sur Favoris ou Récents, la
    liste du dessous les montre déjà. « Voir tout » passe la liste sur ce filtre ;
+   chaque section a son mode d'affichage, choisi par les 4 icônes de son
+   en-tête et mémorisé (`homeViews`) : Normal, Compact, Liste (texte seul, sans
+   favicon) ou Icônes (grille de favicons, titre sur deux lignes, complet au
+   survol) ;
 3. la barre de filtres, collée en haut de la colonne au défilement
    (`position: sticky`), puis les liens.
 
@@ -145,8 +149,8 @@ dans les 400 px du popup :
 - **Trier par** : Plus récents, A-Z, Z-A, Plus consultés — côté client, à
   l'intérieur de chaque dossier, sans requête ;
 - **Affichage** : Normal (cartes), Compact (une ligne par lien, petite favicon,
-  domaine après le titre) ou Liste (lignes compactes, à plat, sans dossiers,
-  chaque lien une seule fois).
+  domaine après le titre) ou Liste (lignes de texte sans favicon, à plat, sans
+  dossiers, chaque lien une seule fois).
 
 Les trois choix sont persistés (`libraryFilter`, `librarySort`, `libraryView`).
 À l'ouverture du menu (`toggleViewMenu()`), la colonne défile pour amener la

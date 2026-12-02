@@ -89,16 +89,16 @@ const FOLDER_ICON_KEYWORDS = [
  * routes unknown names through the keyword fallback instead.
  */
 const BUNDLED_MATERIAL_ICONS = new Set([
-	"add", "add_circle", "arrow_back", "auto_awesome", "auto_fix_high",
+	"add", "add_circle", "apps", "arrow_back", "auto_awesome", "auto_fix_high",
 	"bookmark", "bookmark_add", "check", "check_circle", "chevron_right",
 	"close", "cloud", "cloud_off", "code", "contrast", "create_new_folder",
 	"delete_sweep", "error", "expand_more", "folder", "folder_off",
 	"folder_open", "folder_shared", "folder_special", "headphones", "history",
-	"home", "image", "keyboard", "language", "library_books", "link_off",
+	"home", "image", "keyboard", "language", "library_books", "link_off", "list",
 	"lock", "login", "logout", "mail", "manage_accounts", "menu_book",
 	"movie", "music_note", "open_in_new", "photo_library", "public", "search",
 	"sell", "shopping_cart", "sports_esports", "swap_vert", "sync", "tune",
-	"view_sidebar", "work",
+	"view_agenda", "view_headline", "view_sidebar", "work",
 ]);
 
 /** Default production API — overridable from the settings screen (EXT-32). */
@@ -129,6 +129,9 @@ const ALL_LIBRARIES = "all";
 
 /** Library display modes, in menu order; the first one is the default. */
 const LIBRARY_VIEWS = ["normal", "compact", "list"];
+
+/** Favorites and recent links add a grid of icons to the library's modes. */
+const HOME_VIEWS = [...LIBRARY_VIEWS, "icons"];
 
 /**
  * Single source of truth so a reset restores exactly what a fresh install has.
@@ -243,6 +246,8 @@ class LinkPocketApp {
 		this.homeFavorites = [];
 		this.homeLoaded = false;
 		this.homeLoading = null;
+		// Display mode of each section above the library, chosen separately
+		this.homeViews = { favorites: HOME_VIEWS[0], recent: HOME_VIEWS[0] };
 
 		// Active browser tab, or null when it cannot be saved
 		this.currentTab = null;
@@ -660,7 +665,7 @@ class LinkPocketApp {
 	 */
 	async loadSession() {
 		return new Promise((resolve) => {
-			const keys = ["apiKey", "cachedUser", "cachedFolders", "cachedTags", "cachedPortfolios", "selectedPortfolioId", "cachedHomeRecent", "cachedHomeFavorites", "collapsedFolders", "libraryFilter", "librarySort", "libraryView", "libraryAllPortfolios"];
+			const keys = ["apiKey", "cachedUser", "cachedFolders", "cachedTags", "cachedPortfolios", "selectedPortfolioId", "cachedHomeRecent", "cachedHomeFavorites", "collapsedFolders", "libraryFilter", "librarySort", "libraryView", "libraryAllPortfolios", "homeViews"];
 			chrome.storage.local.get(keys, (data) => {
 				this.apiKey = data.apiKey || null;
 				this.user = data.cachedUser || null;
@@ -679,6 +684,9 @@ class LinkPocketApp {
 				if (["recent", "alpha", "alphaDesc", "clicks"].includes(data.librarySort)) this.linksSort = data.librarySort;
 				if (LIBRARY_VIEWS.includes(data.libraryView)) this.linksView = data.libraryView;
 				this.allLibraries = data.libraryAllPortfolios === true;
+				for (const section of Object.keys(this.homeViews)) {
+					if (HOME_VIEWS.includes(data.homeViews?.[section])) this.homeViews[section] = data.homeViews[section];
+				}
 				resolve();
 			});
 		});
@@ -700,7 +708,7 @@ class LinkPocketApp {
 		this.apiKey = null;
 		this.user = null;
 		return new Promise((resolve) => {
-			chrome.storage.local.remove(["apiKey", "cachedUser", "cachedFolders", "cachedTags", "cachedPortfolios", "selectedPortfolioId", "cachedHomeRecent", "cachedHomeFavorites", "collapsedFolders", "libraryFilter", "librarySort", "libraryView", "libraryAllPortfolios"], resolve);
+			chrome.storage.local.remove(["apiKey", "cachedUser", "cachedFolders", "cachedTags", "cachedPortfolios", "selectedPortfolioId", "cachedHomeRecent", "cachedHomeFavorites", "collapsedFolders", "libraryFilter", "librarySort", "libraryView", "libraryAllPortfolios", "homeViews"], resolve);
 		});
 	}
 
@@ -723,6 +731,7 @@ class LinkPocketApp {
 					this.linksLoaded = false;
 					this.allLibraries = false;
 					this.libraryFolders = new Map();
+					this.homeViews = { favorites: HOME_VIEWS[0], recent: HOME_VIEWS[0] };
 					this.homeRecent = [];
 					this.homeFavorites = [];
 					this.homeLoaded = false;
@@ -1643,19 +1652,31 @@ class LinkPocketApp {
 		const { recentCount, favoritesCount } = this.settings;
 		const shown = this.linksFilter === "all";
 
-		this.renderHomeSection("homeFavoritesSection", "homeFavoritesList", shown ? this.homeFavorites.slice(0, favoritesCount) : []);
-		this.renderHomeSection("homeRecentSection", "homeRecentList", shown ? this.homeRecent.slice(0, recentCount) : []);
+		this.renderHomeSection("homeFavoritesSection", "homeFavoritesList", shown ? this.homeFavorites.slice(0, favoritesCount) : [], this.homeViews.favorites);
+		this.renderHomeSection("homeRecentSection", "homeRecentList", shown ? this.homeRecent.slice(0, recentCount) : [], this.homeViews.recent);
+	}
+
+	setHomeView(section, view) {
+		if (!(section in this.homeViews) || !HOME_VIEWS.includes(view) || this.homeViews[section] === view) return;
+		this.homeViews[section] = view;
+		this.cacheSession({ homeViews: { ...this.homeViews } });
+		this.renderHome();
 	}
 
 	/** Returns whether the section ended up visible. */
-	renderHomeSection(sectionId, listId, links) {
+	renderHomeSection(sectionId, listId, links, view = HOME_VIEWS[0]) {
 		const section = document.getElementById(sectionId);
 		const visible = links.length > 0;
 		section.classList.toggle("hidden", !visible);
 
 		// Always rewrite the list, even when hidden: leaving stale cards behind
 		// would show yesterday's links the next time the section reappears.
-		document.getElementById(listId).replaceChildren(...links.map((link) => this.createLinkCard(link)));
+		const list = document.getElementById(listId);
+		list.replaceChildren(...links.map((link) => this.createLinkCard(link)));
+		for (const mode of HOME_VIEWS.slice(1)) list.classList.toggle(`view-${mode}`, view === mode);
+		section.querySelectorAll("[data-home-view]").forEach((btn) => {
+			btn.setAttribute("aria-pressed", String(btn.dataset.homeView === view));
+		});
 
 		return visible;
 	}
@@ -2063,6 +2084,8 @@ class LinkPocketApp {
 		}
 		card.className = "link-card";
 		card.dataset.linkId = link.id;
+		// The icon grid shows two lines of title at most: the rest on hover
+		card.title = link.title || link.url || "";
 
 		const faviconUrl = link.favicon_path || link.favicon;
 		const faviconHtml = faviconUrl
@@ -2633,6 +2656,11 @@ class LinkPocketApp {
 
 		// ── "See all": the library below switches to that filter ──
 		document.getElementById("libraryPanel").addEventListener("click", (e) => {
+			const viewBtn = e.target.closest("[data-home-view]");
+			if (viewBtn) {
+				this.setHomeView(viewBtn.dataset.homeSection, viewBtn.dataset.homeView);
+				return;
+			}
 			const more = e.target.closest("[data-goto-filter]");
 			if (!more) return;
 			this.setLinksFilter(more.dataset.gotoFilter);

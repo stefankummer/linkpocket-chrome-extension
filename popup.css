@@ -996,11 +996,21 @@ textarea {
 
 /* Filter, sort order and display mode — one button, one menu */
 .library-toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
     display: flex;
     align-items: center;
     padding: 8px 12px;
+    background: var(--carbon);
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
+}
+
+/* The menu opens upwards when the toolbar sits low and space is short below */
+.view-menu.up {
+    top: auto;
+    bottom: calc(100% + 6px);
 }
 
 .view-menu-wrap {
@@ -1283,26 +1293,6 @@ textarea {
 .links-empty p { font-size: 13px; color: var(--text-muted); }
 
 /* Library footer */
-.library-footer {
-    padding: 10px 12px;
-    border-top: 1px solid var(--border);
-    flex-shrink: 0;
-}
-
-.open-full-app {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-muted);
-    text-decoration: none;
-    transition: color var(--transition);
-}
-
-.open-full-app .material-symbols-outlined { font-size: 14px; }
-.open-full-app:hover { color: var(--volt); }
 
 /* =========================================================
    BOTTOM NAVIGATION
@@ -1820,7 +1810,21 @@ kbd {
 /* =========================================================
    HOME SCREEN
    ========================================================= */
-.home-scroll {
+/* The library is the start screen: one column scrolls the save shortcut,
+   favorites, recent links and the library itself */
+.library-scroll {
+    flex: 1;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--carbon-lighter) transparent;
+}
+
+.library-scroll > .links-list {
+    flex: none;
+    overflow: visible;
+}
+
+.library-home {
     padding: 12px;
     display: flex;
     flex-direction: column;
@@ -1938,6 +1942,37 @@ kbd {
 }
 
 .home-section-more:hover { color: var(--volt); }
+
+.home-section-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+/* Per-section display mode: four quiet icons, the current one in the accent */
+.home-views {
+    display: flex;
+    gap: 1px;
+}
+
+.home-view-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    color: var(--text-faint);
+    background: none;
+    border: none;
+    border-radius: var(--radius-xs);
+    cursor: pointer;
+    transition: all var(--transition);
+}
+
+.home-view-btn .material-symbols-outlined { font-size: 16px; }
+.home-view-btn:hover { color: var(--text); background: var(--carbon-lighter); }
+.home-view-btn[aria-pressed="true"] { color: var(--volt); background: var(--volt-bg); }
 .home-section-more .material-symbols-outlined { font-size: 14px; }
 
 /* The home lists sit inside a scrolling column, so they must not scroll too */
@@ -2129,9 +2164,11 @@ kbd {
 }
 
 /* =========================================================
-   LIBRARY — DISPLAY MODES (normal / compact / list)
-   Normal is the default card. Compact and list share one-line rows (small
-   favicon, domain after the title); list also drops the folder groups.
+   DISPLAY MODES (normal / compact / list / icons)
+   Normal is the default card. Compact and list share one-line rows, domain
+   after the title: compact keeps a small favicon, list is text only (and, in
+   the library, drops the folder groups). Icons — favorites and recent links
+   only — is a grid of favicons titled underneath.
    ========================================================= */
 :is(.view-compact, .view-list) .link-card {
     gap: 8px;
@@ -2175,10 +2212,50 @@ kbd {
     padding-bottom: 6px;
 }
 
-.library-add-current {
-    margin: 10px 12px 2px;
-    width: calc(100% - 24px);
+.view-list .link-favicon-wrap { display: none; }
+
+.links-list.view-icons {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+    gap: 2px;
+    padding: 6px;
 }
+
+.view-icons .link-card {
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 4px;
+    border-bottom: none;
+    border-radius: var(--radius-sm);
+    text-align: center;
+}
+
+.view-icons .link-favicon-wrap {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+}
+
+.view-icons .link-favicon-wrap img {
+    width: 20px;
+    height: 20px;
+}
+
+.view-icons .link-info { width: 100%; }
+
+.view-icons .link-title {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.25;
+}
+
+.view-icons .link-meta,
+.view-icons .link-card-open { display: none; }
+
 
 /* Avatar picture — replaces the initials when the account has one */
 .avatar-img {

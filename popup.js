@@ -124,6 +124,12 @@ const PENDING_LINK_TTL = 60000;
 /** Group key for links that belong to no folder — never a real folder id. */
 const UNFILED_ID = "__unfiled__";
 
+/** Value of the library switcher entry that lifts the library scope. */
+const ALL_LIBRARIES = "all";
+
+/** Library display modes, in menu order; the first one is the default. */
+const LIBRARY_VIEWS = ["normal", "compact", "list"];
+
 /**
  * Single source of truth so a reset restores exactly what a fresh install has.
  * `language: null` means "follow the browser" — the value only becomes explicit
@@ -224,8 +230,16 @@ class LinkPocketApp {
 		this.links = [];
 		this.linksFilter = "all";
 		this.linksSort = "recent";
+		// How rows look: normal cards, compact one-liners, or a flat list
+		this.linksView = LIBRARY_VIEWS[0];
 		this.linksLoaded = false;
 		this.collapsedFolders = new Set();
+		// "All libraries" picked in the switcher: home and library lists stop
+		// filtering by library, while selectedPortfolioId stays the library the
+		// save form and new folders use.
+		this.allLibraries = false;
+		// Folder trees of every library, keyed by library id — "all libraries" only
+		this.libraryFolders = new Map();
 
 		// Home state
 		this.homeRecent = [];
@@ -407,6 +421,9 @@ class LinkPocketApp {
 		document.querySelectorAll("[data-i18n-title]").forEach((el) => {
 			el.title = this.t(el.getAttribute("data-i18n-title"));
 		});
+		// Text written from JS out of the translated nodes above
+		this.renderLibraryControls();
+		this.renderPortfolioBar();
 	}
 
 	// ─── Theme ────────────────────────────────────────────────────────────────
@@ -601,7 +618,7 @@ class LinkPocketApp {
 	 */
 	async loadSession() {
 		return new Promise((resolve) => {
-			const keys = ["apiKey", "cachedUser", "cachedFolders", "cachedTags", "cachedPortfolios", "selectedPortfolioId", "cachedHomeRecent", "cachedHomeFavorites", "collapsedFolders", "libraryFilter", "librarySort"];
+			const keys = ["apiKey", "cachedUser", "cachedFolders", "cachedTags", "cachedPortfolios", "selectedPortfolioId", "cachedHomeRecent", "cachedHomeFavorites", "collapsedFolders", "libraryFilter", "librarySort", "libraryView", "libraryAllPortfolios"];
 			chrome.storage.local.get(keys, (data) => {
 				this.apiKey = data.apiKey || null;
 				this.user = data.cachedUser || null;
@@ -618,6 +635,8 @@ class LinkPocketApp {
 				// Restore the library view exactly as the user left it.
 				if (["all", "recent", "favorites"].includes(data.libraryFilter)) this.linksFilter = data.libraryFilter;
 				if (["recent", "alpha", "alphaDesc", "clicks"].includes(data.librarySort)) this.linksSort = data.librarySort;
+				if (LIBRARY_VIEWS.includes(data.libraryView)) this.linksView = data.libraryView;
+				this.allLibraries = data.libraryAllPortfolios === true;
 				resolve();
 			});
 		});
@@ -639,7 +658,7 @@ class LinkPocketApp {
 		this.apiKey = null;
 		this.user = null;
 		return new Promise((resolve) => {
-			chrome.storage.local.remove(["apiKey", "cachedUser", "cachedFolders", "cachedTags", "cachedPortfolios", "selectedPortfolioId", "cachedHomeRecent", "cachedHomeFavorites", "collapsedFolders", "libraryFilter", "librarySort"], resolve);
+			chrome.storage.local.remove(["apiKey", "cachedUser", "cachedFolders", "cachedTags", "cachedPortfolios", "selectedPortfolioId", "cachedHomeRecent", "cachedHomeFavorites", "collapsedFolders", "libraryFilter", "librarySort", "libraryView", "libraryAllPortfolios"], resolve);
 		});
 	}
 
@@ -658,7 +677,10 @@ class LinkPocketApp {
 					this.links = [];
 					this.linksFilter = "all";
 					this.linksSort = "recent";
+					this.linksView = LIBRARY_VIEWS[0];
 					this.linksLoaded = false;
+					this.allLibraries = false;
+					this.libraryFolders = new Map();
 					this.homeRecent = [];
 					this.homeFavorites = [];
 					this.homeLoaded = false;
@@ -1630,10 +1652,16 @@ class LinkPocketApp {
 	 * links saved before portfolios existed.
 	 */
 	scoped(params = {}) {
+		if (this.showingAllLibraries()) return params;
 		if (this.portfolios.length > 1 && this.selectedPortfolioId) {
 			return { ...params, portfolio_id: this.selectedPortfolioId };
 		}
 		return params;
+	}
+
+	/** "All libraries" is only a choice when there are several to merge. */
+	showingAllLibraries() {
+		return this.allLibraries && this.portfolios.length > 1;
 	}
 
 	/** Home sections follow the selected library unless set to show them all. */
@@ -1650,28 +1678,55 @@ class LinkPocketApp {
 		bar.classList.toggle("hidden", !multiple || this.activeTab === "save");
 		if (!multiple) return;
 
-		select.innerHTML = this.portfolios.map((p) => `<option value="${p.id}">${this.escapeHtml(p.name)}</option>`).join("");
-		if (this.selectedPortfolioId) select.value = String(this.selectedPortfolioId);
+		const all = `<option value="${ALL_LIBRARIES}">${this.escapeHtml(this.t("allLibraries"))}</option>`;
+		select.innerHTML = all + this.portfolios.map((p) => `<option value="${p.id}">${this.escapeHtml(p.name)}</option>`).join("");
+		if (this.allLibraries) select.value = ALL_LIBRARIES;
+		else if (this.selectedPortfolioId) select.value = String(this.selectedPortfolioId);
 	}
 
-	/** Switching library invalidates everything scoped to the previous one. */
-	async selectPortfolio(id) {
-		if (!id || id === this.selectedPortfolioId) return;
+	/**
+	 * Switching library invalidates everything scoped to the previous one.
+	 * `ALL_LIBRARIES` lifts the scope of the home and library lists and keeps
+	 * the selected library as the save destination. The save form passes
+	 * `keepAll`: picking where to save must not leave "all libraries".
+	 */
+	async selectPortfolio(value, { keepAll = false } = {}) {
+		const pickedAll = value === ALL_LIBRARIES;
+		const nextAll = pickedAll || (keepAll && this.allLibraries);
+		const id = pickedAll ? this.selectedPortfolioId : value;
+		if (!id && !pickedAll) return;
 
-		this.selectedPortfolioId = id;
-		this.cacheSession({ selectedPortfolioId: id });
+		const idChanged = id !== this.selectedPortfolioId;
+		const allChanged = nextAll !== this.allLibraries;
+		if (!idChanged && !allChanged) return;
 
-		// A folder lives in exactly one library
-		if (this.selectedFolder && this.selectedFolder.portfolio_id !== id) {
-			this.selectedFolder = null;
-			this.renderSelectedFolder();
+		if (allChanged) {
+			this.allLibraries = nextAll;
+			this.cacheSession({ libraryAllPortfolios: nextAll });
 		}
 
-		this.renderPortfolioSelect();
+		if (idChanged) {
+			this.selectedPortfolioId = id;
+			this.cacheSession({ selectedPortfolioId: id });
+
+			// A folder lives in exactly one library
+			if (this.selectedFolder && this.selectedFolder.portfolio_id !== id) {
+				this.selectedFolder = null;
+				this.renderSelectedFolder();
+			}
+			this.renderPortfolioSelect();
+		}
+
 		this.renderPortfolioBar();
 
-		await this.fetchFolders();
-		this.renderFolderList(document.getElementById("folderSearch")?.value || "");
+		if (idChanged) {
+			await this.fetchFolders();
+			this.renderFolderList(document.getElementById("folderSearch")?.value || "");
+		}
+
+		// Another save destination while every library is listed leaves the
+		// lists as they are: only a change of scope refreshes them.
+		if (!allChanged && this.allLibraries) return;
 
 		this.homeLoaded = false;
 		this.linksLoaded = false;
@@ -1693,8 +1748,10 @@ class LinkPocketApp {
 			if (this.linksFilter === "favorites") params.favorite = 1;
 
 			// The tab can be opened before syncSession has fetched the folder
-			// tree; without it every link would land under "no folder".
-			const [res] = await Promise.all([this.fetchLinks(params), this.folders.length ? Promise.resolve() : this.fetchFolders()]);
+			// tree; without it every link would land under "no folder". All
+			// libraries at once need the folder tree of each of them.
+			const folders = this.showingAllLibraries() ? this.fetchAllLibraryFolders() : this.folders.length ? Promise.resolve() : this.fetchFolders();
+			const [res] = await Promise.all([this.fetchLinks(params), folders]);
 			this.links = res?.data || res || [];
 			this.renderLinks(this.links);
 			this.linksLoaded = true;
@@ -1710,6 +1767,26 @@ class LinkPocketApp {
 		} finally {
 			this.showLinksSkeleton(false);
 		}
+	}
+
+	/**
+	 * One folder request per library — the API scopes folders to a library.
+	 * A failed call keeps that library's previous tree; its links then fall
+	 * under "no folder" at worst, never out of the list.
+	 */
+	async fetchAllLibraryFolders() {
+		const entries = await Promise.all(
+			this.portfolios.map(async (portfolio) => {
+				if (portfolio.id === this.selectedPortfolioId && this.folders.length) return [portfolio.id, this.folders];
+				try {
+					const res = await this.apiRequest(`/categories?portfolio_id=${encodeURIComponent(portfolio.id)}`);
+					return [portfolio.id, res?.data || res || []];
+				} catch {
+					return [portfolio.id, this.libraryFolders.get(portfolio.id) || []];
+				}
+			}),
+		);
+		this.libraryFolders = new Map(entries);
 	}
 
 	async reloadLibrary() {
@@ -1733,6 +1810,8 @@ class LinkPocketApp {
 		const footer = document.getElementById("libraryFooter");
 
 		list.querySelectorAll(".folder-group, .link-card").forEach((el) => el.remove());
+		list.classList.toggle("view-compact", this.linksView === "compact");
+		list.classList.toggle("view-list", this.linksView === "list");
 
 		if (!links || links.length === 0) {
 			empty.style.display = "";
@@ -1754,22 +1833,62 @@ class LinkPocketApp {
 			return;
 		}
 
-		const { byFolder, orphans } = this.groupLinksByFolder(this.sortLinks(links));
-		const childrenOf = this.buildFolderTree();
+		// List mode: one flat list in the picked order, each link once
+		if (this.linksView === "list") {
+			this.sortLinks(links).forEach((link) => list.insertBefore(this.createLinkCard(link), empty));
+			list.style.opacity = "1";
+			return;
+		}
+
+		const sorted = this.sortLinks(links);
+		const nodes = this.showingAllLibraries() ? this.createLibraryGroups(sorted) : this.createFolderGroups(sorted, this.folders, 0, UNFILED_ID);
+
+		nodes.forEach((node) => list.insertBefore(node, empty));
+		list.style.opacity = "1";
+	}
+
+	/** The folder tree of one library, plus its links outside any folder. */
+	createFolderGroups(links, folders, depth, unfiledKey) {
+		const { byFolder, orphans } = this.groupLinksByFolder(links, folders);
+		const childrenOf = this.buildFolderTree(folders);
 
 		const nodes = [];
 		for (const folder of childrenOf.get(null) || []) {
-			const group = this.createFolderGroup(folder, childrenOf, byFolder, 0);
+			const group = this.createFolderGroup(folder, childrenOf, byFolder, depth);
 			if (group) nodes.push(group);
 		}
 
 		// Links that belong to no folder — or to one this library does not know
 		if (orphans.length) {
-			nodes.push(this.createGroup(UNFILED_ID, this.t("uncategorized"), "folder_off", orphans, [], 0));
+			nodes.push(this.createGroup(unfiledKey, this.t("uncategorized"), "folder_off", orphans, [], depth));
 		}
 
-		nodes.forEach((node) => list.insertBefore(node, empty));
-		list.style.opacity = "1";
+		return nodes;
+	}
+
+	/**
+	 * "All libraries": one collapsible group per library, holding its own
+	 * folder tree. Links of a library the switcher does not list (none expected)
+	 * still show up, under "no folder".
+	 */
+	createLibraryGroups(links) {
+		const byLibrary = new Map(this.portfolios.map((p) => [p.id, []]));
+		const strays = [];
+		for (const link of links) (byLibrary.get(link.portfolio_id) || strays).push(link);
+
+		const nodes = [];
+		for (const portfolio of this.portfolios) {
+			const own = byLibrary.get(portfolio.id);
+			if (!own.length) continue;
+			const children = this.createFolderGroups(own, this.libraryFolders.get(portfolio.id) || [], 1, `${UNFILED_ID}:${portfolio.id}`);
+			nodes.push(this.createGroup(`library:${portfolio.id}`, portfolio.name, "library_books", [], children, 0));
+		}
+
+		if (strays.length) {
+			nodes.push(this.createGroup(UNFILED_ID, this.t("uncategorized"), "folder_off", strays, [], 0));
+		}
+
+		return nodes;
 	}
 
 	/** Newest-first regardless of the sort picker — used to define "recent". */
@@ -1811,8 +1930,8 @@ class LinkPocketApp {
 	 * Links whose folders are unknown here fall back to the unfiled group,
 	 * which guarantees every link is reachable.
 	 */
-	groupLinksByFolder(links) {
-		const known = new Set(this.folders.map((f) => f.id));
+	groupLinksByFolder(links, folders = this.folders) {
+		const known = new Set(folders.map((f) => f.id));
 		const byFolder = new Map();
 		const orphans = [];
 
@@ -1832,11 +1951,11 @@ class LinkPocketApp {
 	}
 
 	/** parent_id → children, with roots under `null`. */
-	buildFolderTree() {
-		const known = new Set(this.folders.map((f) => f.id));
+	buildFolderTree(folders = this.folders) {
+		const known = new Set(folders.map((f) => f.id));
 		const childrenOf = new Map();
 
-		for (const folder of this.folders) {
+		for (const folder of folders) {
 			// A parent outside this library would strand the whole subtree
 			const parent = folder.parent_id && known.has(folder.parent_id) ? folder.parent_id : null;
 			if (!childrenOf.has(parent)) childrenOf.set(parent, []);
@@ -2101,7 +2220,7 @@ class LinkPocketApp {
 
 		// Same handler as the global switcher, so the form and the rest of the
 		// popup can never end up pointing at different libraries.
-		select.addEventListener("change", () => this.selectPortfolio(parseInt(select.value, 10)));
+		select.addEventListener("change", () => this.selectPortfolio(parseInt(select.value, 10), { keepAll: true }));
 
 		this.renderPortfolioSelect();
 	}
@@ -2476,7 +2595,8 @@ class LinkPocketApp {
 
 		// ── Library switcher ──
 		document.getElementById("globalPortfolioSelect").addEventListener("change", (e) => {
-			this.selectPortfolio(parseInt(e.target.value, 10));
+			const value = e.target.value;
+			this.selectPortfolio(value === ALL_LIBRARIES ? ALL_LIBRARIES : parseInt(value, 10));
 		});
 
 		// ── Library: collapse / expand a folder ──
@@ -2751,31 +2871,27 @@ class LinkPocketApp {
 			this.retryConnection();
 		});
 
-		// ── Library: filter chips ──
-		document.getElementById("filterChips").addEventListener("click", async (e) => {
-			const chip = e.target.closest(".chip");
-			if (!chip || chip.dataset.filter === this.linksFilter) return;
-
-			const sameDataset = this.datasetShared(this.linksFilter, chip.dataset.filter);
-			this.linksFilter = chip.dataset.filter;
-			this.cacheSession({ libraryFilter: this.linksFilter });
-			this.renderLibraryControls();
-
-			// "all" and "recent" share the same rows: switching between them is
-			// a pure re-render. Only entering/leaving "favorites" refetches.
-			if (sameDataset && this.linksLoaded) {
-				this.renderLinks(this.links);
-				return;
-			}
-			this.linksLoaded = false;
-			await this.loadLibrary();
+		// ── Library: options menu (filter, sort order, display mode) ──
+		const viewMenu = document.getElementById("viewMenu");
+		const viewMenuBtn = document.getElementById("viewMenuBtn");
+		viewMenuBtn.addEventListener("click", () => this.toggleViewMenu(viewMenu.classList.contains("hidden")));
+		viewMenu.addEventListener("click", (e) => {
+			const item = e.target.closest("[data-filter], [data-sort], [data-view]");
+			if (!item) return;
+			this.toggleViewMenu(false);
+			if (item.dataset.filter) this.setLinksFilter(item.dataset.filter);
+			else if (item.dataset.sort) this.setLinksSort(item.dataset.sort);
+			else if (item.dataset.view) this.setLinksView(item.dataset.view);
 		});
-
-		// ── Library: sort order — client-side only, never refetches ──
-		document.getElementById("sortSelect").addEventListener("change", (e) => {
-			this.linksSort = e.target.value;
-			this.cacheSession({ librarySort: this.linksSort });
-			if (this.linksLoaded) this.renderLinks(this.links);
+		document.addEventListener("click", (e) => {
+			if (!e.target.closest(".view-menu-wrap")) this.toggleViewMenu(false);
+		});
+		document.addEventListener("keydown", (e) => {
+			if (e.key !== "Escape" || viewMenu.classList.contains("hidden")) return;
+			// Close the menu only, not the whole popup
+			e.preventDefault();
+			this.toggleViewMenu(false);
+			viewMenuBtn.focus();
 		});
 
 		// ── CSP-safe favicon fallback ──
@@ -2801,13 +2917,76 @@ class LinkPocketApp {
 		return a !== "favorites" && b !== "favorites";
 	}
 
-	/** Reflect the stored filter + sort into the library toolbar controls. */
+	toggleViewMenu(open) {
+		const menu = document.getElementById("viewMenu");
+		menu.classList.toggle("hidden", !open);
+		document.getElementById("viewMenuBtn").setAttribute("aria-expanded", String(open));
+		if (!open) return;
+
+		// Stay above the bottom navigation, whatever sits above the toolbar
+		// (the "add current site" card) and however short the side panel is.
+		const bottom = document.querySelector(".app-main").getBoundingClientRect().bottom;
+		menu.style.maxHeight = `${Math.max(160, bottom - menu.getBoundingClientRect().top - 8)}px`;
+	}
+
+	async setLinksFilter(filter) {
+		if (filter === this.linksFilter) return;
+
+		const sameDataset = this.datasetShared(this.linksFilter, filter);
+		this.linksFilter = filter;
+		this.cacheSession({ libraryFilter: this.linksFilter });
+		this.renderLibraryControls();
+
+		// "all" and "recent" share the same rows: switching between them is
+		// a pure re-render. Only entering/leaving "favorites" refetches.
+		if (sameDataset && this.linksLoaded) {
+			this.renderLinks(this.links);
+			return;
+		}
+		this.linksLoaded = false;
+		await this.loadLibrary();
+	}
+
+	/** Sort order — client-side only, never refetches. */
+	setLinksSort(sort) {
+		if (sort === this.linksSort) return;
+		this.linksSort = sort;
+		this.cacheSession({ librarySort: this.linksSort });
+		this.renderLibraryControls();
+		if (this.linksLoaded) this.renderLinks(this.links);
+	}
+
+	/** Display mode — a re-render of the rows already held. */
+	setLinksView(view) {
+		if (view === this.linksView || !LIBRARY_VIEWS.includes(view)) return;
+		this.linksView = view;
+		this.cacheSession({ libraryView: this.linksView });
+		this.renderLibraryControls();
+		if (this.linksLoaded) this.renderLinks(this.links);
+	}
+
+	/**
+	 * Reflect the stored filter, sort and display mode into the options menu,
+	 * and sum them up on its button so the list never looks unexplained.
+	 */
 	renderLibraryControls() {
-		document.querySelectorAll("#filterChips .chip").forEach((chip) => {
-			chip.classList.toggle("active", chip.dataset.filter === this.linksFilter);
-		});
-		const sortSelect = document.getElementById("sortSelect");
-		if (sortSelect) sortSelect.value = this.linksSort;
+		const menu = document.getElementById("viewMenu");
+		const check = (attribute, current) => {
+			let label = "";
+			menu.querySelectorAll(`[${attribute}]`).forEach((item) => {
+				const on = item.getAttribute(attribute) === current;
+				item.setAttribute("aria-checked", String(on));
+				if (on) label = item.querySelector("[data-i18n]").textContent.trim();
+			});
+			return label;
+		};
+
+		const filter = check("data-filter", this.linksFilter);
+		const sort = check("data-sort", this.linksSort);
+		const view = check("data-view", this.linksView);
+
+		document.getElementById("viewMenuSummary").textContent = [filter, sort, view].join(" · ");
+		document.getElementById("viewMenuBtn").classList.toggle("filtered", this.linksFilter !== "all");
 	}
 }
 

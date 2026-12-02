@@ -582,58 +582,130 @@
 						<span class="material-symbols-outlined add-current-icon">add_circle</span>
 					</button>
 
-					<!-- Filter chips + sort order -->
+					<!-- Filter, sort order and display mode, folded into one menu:
+					     side by side they no longer fit the 400 px popup -->
 					<div class="library-toolbar">
-						<div
-							class="filter-chips"
-							id="filterChips">
+						<div class="view-menu-wrap">
 							<button
-								class="chip active"
-								data-filter="all"
-								data-i18n="filterAll">
-								All
+								type="button"
+								id="viewMenuBtn"
+								class="view-menu-btn"
+								aria-haspopup="menu"
+								aria-expanded="false"
+								aria-controls="viewMenu"
+								data-i18n-title="viewOptions">
+								<span class="material-symbols-outlined view-menu-icon">tune</span>
+								<span
+									class="view-menu-summary"
+									id="viewMenuSummary"></span>
+								<span class="material-symbols-outlined view-menu-caret">expand_more</span>
 							</button>
-							<button
-								class="chip"
-								data-filter="recent"
-								data-i18n="recent">
-								Recent
-							</button>
-							<button
-								class="chip"
-								data-filter="favorites"
-								data-i18n="favorites">
-								Favorites
-							</button>
-						</div>
-						<div
-							class="sort-select-wrap"
-							id="sortSelectWrap">
-							<span class="material-symbols-outlined sort-icon">swap_vert</span>
-							<select
-								id="sortSelect"
-								data-i18n-title="sortBy">
-								<option
-									value="recent"
-									data-i18n="sortNewest">
-									Newest
-								</option>
-								<option
-									value="alpha"
-									data-i18n="sortAZ">
-									A-Z
-								</option>
-								<option
-									value="alphaDesc"
-									data-i18n="sortZA">
-									Z-A
-								</option>
-								<option
-									value="clicks"
-									data-i18n="sortMostVisited">
-									Most visited
-								</option>
-							</select>
+							<div
+								id="viewMenu"
+								class="view-menu hidden"
+								role="menu">
+								<div
+									class="view-menu-label"
+									data-i18n="filterShow">
+									Show
+								</div>
+								<div
+									class="view-menu-segments"
+									role="group">
+									<button
+										type="button"
+										class="view-menu-segment"
+										role="menuitemradio"
+										data-filter="all">
+										<span data-i18n="filterAll">All</span>
+									</button>
+									<button
+										type="button"
+										class="view-menu-segment"
+										role="menuitemradio"
+										data-filter="recent">
+										<span data-i18n="recent">Recent</span>
+									</button>
+									<button
+										type="button"
+										class="view-menu-segment"
+										role="menuitemradio"
+										data-filter="favorites">
+										<span data-i18n="favorites">Favorites</span>
+									</button>
+								</div>
+
+								<div class="user-dropdown-divider"></div>
+								<div
+									class="view-menu-label"
+									data-i18n="sortBy">
+									Sort by
+								</div>
+								<button
+									type="button"
+									class="view-menu-item"
+									role="menuitemradio"
+									data-sort="recent">
+									<span class="material-symbols-outlined view-menu-check">check</span>
+									<span data-i18n="sortNewest">Newest</span>
+								</button>
+								<button
+									type="button"
+									class="view-menu-item"
+									role="menuitemradio"
+									data-sort="alpha">
+									<span class="material-symbols-outlined view-menu-check">check</span>
+									<span data-i18n="sortAZ">A-Z</span>
+								</button>
+								<button
+									type="button"
+									class="view-menu-item"
+									role="menuitemradio"
+									data-sort="alphaDesc">
+									<span class="material-symbols-outlined view-menu-check">check</span>
+									<span data-i18n="sortZA">Z-A</span>
+								</button>
+								<button
+									type="button"
+									class="view-menu-item"
+									role="menuitemradio"
+									data-sort="clicks">
+									<span class="material-symbols-outlined view-menu-check">check</span>
+									<span data-i18n="sortMostVisited">Most visited</span>
+								</button>
+
+								<div class="user-dropdown-divider"></div>
+								<div
+									class="view-menu-label"
+									data-i18n="displayMode">
+									Display
+								</div>
+								<div
+									class="view-menu-segments"
+									role="group">
+									<button
+										type="button"
+										class="view-menu-segment"
+										role="menuitemradio"
+										data-view="normal">
+										<span data-i18n="viewNormal">Normal</span>
+									</button>
+									<button
+										type="button"
+										class="view-menu-segment"
+										role="menuitemradio"
+										data-view="compact">
+										<span data-i18n="viewCompact">Compact</span>
+									</button>
+									<button
+										type="button"
+										class="view-menu-segment"
+										role="menuitemradio"
+										data-view="list">
+										<span data-i18n="viewList">List</span>
+									</button>
+								</div>
+							</div>
 						</div>
 					</div>
 

@@ -994,45 +994,27 @@ textarea {
    LIBRARY PANEL
    ========================================================= */
 
-/* Filter chips + sort order */
+/* Filter, sort order and display mode — one button, one menu */
 .library-toolbar {
     display: flex;
     align-items: center;
-    gap: 6px;
     padding: 8px 12px;
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
 }
 
-.filter-chips {
-    display: flex;
-    gap: 6px;
-    flex: 1;
+.view-menu-wrap {
+    position: relative;
     min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
+    max-width: 100%;
 }
 
-.filter-chips::-webkit-scrollbar { display: none; }
-
-.sort-select-wrap {
-    position: relative;
+.view-menu-btn {
     display: flex;
     align-items: center;
-    flex-shrink: 0;
-}
-
-.sort-select-wrap .sort-icon {
-    position: absolute;
-    left: 8px;
-    font-size: 14px;
-    color: var(--text-muted);
-    pointer-events: none;
-}
-
-.sort-select-wrap select {
-    appearance: none;
-    -webkit-appearance: none;
+    gap: 6px;
+    max-width: 100%;
+    padding: 4px 8px 4px 10px;
     font-family: inherit;
     font-size: 11px;
     font-weight: 700;
@@ -1042,42 +1024,127 @@ textarea {
     color: var(--text-muted);
     border: 1px solid var(--border);
     border-radius: 20px;
-    padding: 4px 12px 4px 26px;
     cursor: pointer;
-    max-width: 130px;
     transition: all var(--transition);
 }
 
-.sort-select-wrap select:hover {
+.view-menu-btn:hover,
+.view-menu-btn[aria-expanded="true"] {
     color: var(--text);
     border-color: var(--border-hover);
 }
 
-.chip {
-    display: inline-flex;
-    align-items: center;
-    padding: 4px 12px;
-    font-family: inherit;
-    font-size: 11px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    background: transparent;
-    color: var(--text-muted);
-    border: 1px solid var(--border);
-    border-radius: 20px;
-    cursor: pointer;
-    white-space: nowrap;
-    transition: all var(--transition);
-}
-
-.chip:hover { color: var(--text); border-color: var(--border-hover); }
-
-.chip.active {
+/* Something other than "all links" is filtered out: say so in the accent */
+.view-menu-btn.filtered {
     background: var(--volt-bg);
     color: var(--volt);
     border-color: rgba(255,110,64,0.2);
 }
+
+.view-menu-icon,
+.view-menu-caret { font-size: 16px; }
+
+.view-menu-caret { transition: transform var(--transition); }
+.view-menu-btn[aria-expanded="true"] .view-menu-caret { transform: rotate(180deg); }
+
+.view-menu-summary {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.view-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    width: 250px;
+    overflow-y: auto;
+    padding: 4px 0;
+    background: var(--carbon-light);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: 0 12px 32px rgba(0,0,0,0.5);
+    z-index: 100;
+    animation: fadeDown 0.15s ease;
+}
+
+.view-menu.hidden { display: none; }
+
+.view-menu-label {
+    padding: 4px 14px 1px;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-faint);
+}
+
+.view-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 5px 14px;
+    font-family: inherit;
+    font-size: 13px;
+    text-align: left;
+    color: var(--text);
+    background: none;
+    border: none;
+    cursor: pointer;
+    transition: background var(--transition);
+}
+
+.view-menu-item:hover,
+.view-menu-item:focus-visible { background: var(--carbon-lighter); outline: none; }
+
+.view-menu-check {
+    font-size: 16px;
+    color: var(--volt);
+    visibility: hidden;
+}
+
+.view-menu-item[aria-checked="true"] { color: var(--volt); font-weight: 600; }
+
+/* Three short choices side by side: filter and display mode */
+.view-menu-segments {
+    display: flex;
+    gap: 2px;
+    margin: 4px 10px 6px;
+    padding: 2px;
+    background: var(--carbon);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.view-menu-segment {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 4px 4px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    background: none;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: all var(--transition);
+}
+
+.view-menu-segment:hover,
+.view-menu-segment:focus-visible { color: var(--text); outline: none; }
+
+.view-menu-segment[aria-checked="true"] {
+    background: var(--volt-bg);
+    color: var(--volt);
+}
+
+.view-menu-item[aria-checked="true"] .view-menu-check { visibility: visible; }
 
 /* Links list */
 .links-list {
@@ -2059,6 +2126,53 @@ kbd {
 /* Links sit slightly deeper than the folder head that owns them */
 .folder-body > .link-card {
     padding-left: 22px;
+}
+
+/* =========================================================
+   LIBRARY — DISPLAY MODES (normal / compact / list)
+   Normal is the default card. Compact and list share one-line rows (small
+   favicon, domain after the title); list also drops the folder groups.
+   ========================================================= */
+:is(.view-compact, .view-list) .link-card {
+    gap: 8px;
+    padding-top: 5px;
+    padding-bottom: 5px;
+}
+
+:is(.view-compact, .view-list) .link-favicon-wrap {
+    width: 20px;
+    height: 20px;
+    border-radius: 5px;
+}
+
+:is(.view-compact, .view-list) .link-favicon-wrap img {
+    width: 14px;
+    height: 14px;
+}
+
+:is(.view-compact, .view-list) .link-favicon-fallback { font-size: 12px; }
+
+:is(.view-compact, .view-list) .link-info {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding-right: 18px;
+}
+
+:is(.view-compact, .view-list) .link-title {
+    flex: 0 1 auto;
+    font-size: 12.5px;
+}
+
+:is(.view-compact, .view-list) .link-meta {
+    flex: 1 1 0;
+    min-width: 48px;
+    margin-top: 0;
+}
+
+.view-compact .folder-head {
+    padding-top: 6px;
+    padding-bottom: 6px;
 }
 
 .library-add-current {

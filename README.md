@@ -114,6 +114,15 @@ diverger). La bibliothèque courante est persistée dans `chrome.storage.local`
 bibliothèque, aucun `portfolio_id` n'est envoyé — ce qui laisse remonter les liens
 enregistrés avant l'existence des bibliothèques.
 
+Le sélecteur commence par **Toutes les bibliothèques** (`ALL_LIBRARIES`,
+persisté dans `libraryAllPortfolios`) : l'Accueil et la Bibliothèque n'envoient
+plus de `portfolio_id` (`scoped()`), et la Bibliothèque groupe les liens par
+bibliothèque, chacune avec son arbre de dossiers (un `GET /categories` par
+bibliothèque, `fetchAllLibraryFolders()` — l'API ne renvoie les dossiers que
+d'une bibliothèque à la fois). `selectedPortfolioId` reste la bibliothèque de
+destination du formulaire : y choisir une autre bibliothèque (`keepAll`) ne quitte
+pas « Toutes les bibliothèques ».
+
 ## Avatar
 
 Le popup affiche le même avatar que le site : `GET /api/user` renvoie
@@ -122,13 +131,24 @@ Le popup affiche le même avatar que le site : `GET /api/user` renvoie
 sur les initiales. Le chemin relatif est résolu contre l'hôte de l'API, et une
 image injoignable retombe sur l'initiale plutôt que de laisser un rond vide.
 
-## Filtres de la bibliothèque
+## Filtres, tri et affichage de la bibliothèque
 
-Trois chips, un seul actif à la fois : **Récents** (ordre de l'API,
-plus récent d'abord), **Favoris** (`?favorite=1`) et **A-Z**. Le tri A-Z
-s'applique **à l'intérieur de chaque dossier** — l'ordre des dossiers vient de
-l'API, qui les trie déjà par nom. Ni Récents ni A-Z n'émettent de requête
-propre : ils réordonnent la même page côté client.
+Un seul bouton sous le sélecteur de bibliothèque résume le réglage en cours
+(« Tous · Plus récents · Normal », en orange dès qu'un filtre restreint la liste)
+et ouvre un menu à trois sections — côte à côte, puces et tri ne tenaient plus
+dans les 400 px du popup :
+
+- **Afficher** : Tous, Récents (les 30 derniers, liste à plat) ou Favoris
+  (`?favorite=1`, seul filtre qui relance une requête) ;
+- **Trier par** : Plus récents, A-Z, Z-A, Plus consultés — côté client, à
+  l'intérieur de chaque dossier, sans requête ;
+- **Affichage** : Normal (cartes), Compact (une ligne par lien, petite favicon,
+  domaine après le titre) ou Liste (lignes compactes, à plat, sans dossiers,
+  chaque lien une seule fois).
+
+Les trois choix sont persistés (`libraryFilter`, `librarySort`, `libraryView`).
+La hauteur du menu est bornée à l'espace au-dessus de la barre de navigation
+(`toggleViewMenu()`) ; `Échap` ou un clic ailleurs le ferme.
 
 ## Onglet Sauvegarder — page non enregistrable
 
@@ -228,7 +248,7 @@ recherché surligné :
 
 Les réponses hors délai sont ignorées via un compteur de requête, donc une réponse
 lente ne peut pas écraser les résultats d'une frappe plus récente. La Bibliothèque
-n'est plus pilotée par ce champ : elle garde ses propres filtres Récents / Favoris.
+n'est plus pilotée par ce champ : elle garde son propre menu de filtres.
 
 ## Piège CSS
 

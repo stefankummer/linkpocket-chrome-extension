@@ -42,6 +42,13 @@ const LOCALES = {
         sortAZ: 'A-Z',
         sortZA: 'Z-A',
         sortMostVisited: 'Most visited',
+        viewOptions: 'Filter, sort and display',
+        filterShow: 'Show',
+        displayMode: 'Display',
+        viewNormal: 'Normal',
+        viewCompact: 'Compact',
+        viewList: 'List',
+        allLibraries: 'All libraries',
 
         // Home screen
         home: 'Home',
@@ -217,6 +224,13 @@ const LOCALES = {
         sortAZ: 'A-Z',
         sortZA: 'Z-A',
         sortMostVisited: 'Plus consultés',
+        viewOptions: 'Filtrer, trier et afficher',
+        filterShow: 'Afficher',
+        displayMode: 'Affichage',
+        viewNormal: 'Normal',
+        viewCompact: 'Compact',
+        viewList: 'Liste',
+        allLibraries: 'Toutes les bibliothèques',
 
         // Home screen
         home: 'Accueil',
@@ -392,6 +406,13 @@ const LOCALES = {
         sortAZ: 'A-Z',
         sortZA: 'Z-A',
         sortMostVisited: 'Meist besucht',
+        viewOptions: 'Filtern, sortieren und anzeigen',
+        filterShow: 'Anzeigen',
+        displayMode: 'Darstellung',
+        viewNormal: 'Normal',
+        viewCompact: 'Kompakt',
+        viewList: 'Liste',
+        allLibraries: 'Alle Bibliotheken',
 
         // Home screen
         home: 'Start',

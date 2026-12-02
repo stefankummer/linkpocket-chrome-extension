@@ -51,7 +51,6 @@ const LOCALES = {
         allLibraries: 'All libraries',
 
         // Home screen
-        home: 'Home',
         addCurrentSite: 'Add current site',
         currentSiteUnavailable: 'This page cannot be saved',
         currentSiteUnavailableHint: 'Open a web page to save it',
@@ -64,7 +63,6 @@ const LOCALES = {
         paletteSearching: 'Searching…',
         paletteNoResults: 'No link matches',
         noAccount: 'No account?',
-        openFullApp: 'Open full app',
         profileSettings: 'Profile settings',
         // Form
         url: 'URL',
@@ -100,8 +98,6 @@ const LOCALES = {
         autoFill: 'Auto-fill with current page info',
         openInNewTab: 'Open links in a new tab',
         homeScreen: 'Home screen',
-        homeAllLibraries: 'Show all libraries',
-        homeAllLibrariesHint: 'Favorites and recent links from all your libraries. Off: only those of the current library.',
         openMode: 'Open LinkPocket in',
         openModePopup: 'A popup',
         openModePanel: 'The side panel',
@@ -110,10 +106,9 @@ const LOCALES = {
         sidePanelFailed: 'Could not open the side panel',
         allowPageAccess: 'Allow access to this page',
         allowPageAccessHint: 'The side panel needs your permission to read the page you are on',
-        homeCountHint: 'Number of rows per section. Set both to 0 to open straight on the library.',
+        homeCountHint: 'Links shown above the library, per section. 0 hides the section.',
         shortcutTitle: 'Keyboard Shortcut',
         changeShortcut: 'Change',
-        saveSettings: 'Save Settings',
         dangerZone: 'Danger Zone',
         clearAllData: 'Clear All Data',
         clearDataConfirm:
@@ -233,7 +228,6 @@ const LOCALES = {
         allLibraries: 'Toutes les bibliothèques',
 
         // Home screen
-        home: 'Accueil',
         addCurrentSite: 'Ajouter le site actuel',
         currentSiteUnavailable: 'Cette page ne peut pas être enregistrée',
         currentSiteUnavailableHint: 'Ouvrez une page web pour l’enregistrer',
@@ -246,7 +240,6 @@ const LOCALES = {
         paletteSearching: 'Recherche…',
         paletteNoResults: 'Aucun lien ne correspond',
         noAccount: 'Pas de compte ?',
-        openFullApp: 'Ouvrir l\'app',
         profileSettings: 'Paramètres du profil',
         // Form
         url: 'URL',
@@ -282,8 +275,6 @@ const LOCALES = {
         autoFill: 'Remplir automatiquement avec les infos de la page',
         openInNewTab: 'Ouvrir les liens dans un nouvel onglet',
         homeScreen: 'Écran d’accueil',
-        homeAllLibraries: 'Afficher toutes les bibliothèques',
-        homeAllLibrariesHint: 'Favoris et récents de toutes vos bibliothèques. Désactivé : seulement ceux de la bibliothèque courante.',
         openMode: 'Ouvrir LinkPocket dans',
         openModePopup: 'Une fenêtre popup',
         openModePanel: 'Le panneau latéral',
@@ -292,10 +283,9 @@ const LOCALES = {
         sidePanelFailed: 'Impossible d’ouvrir le panneau latéral',
         allowPageAccess: 'Autoriser l’accès à cette page',
         allowPageAccessHint: 'Le panneau latéral a besoin de votre accord pour lire la page affichée',
-        homeCountHint: 'Nombre de lignes par section. Mettez les deux à 0 pour ouvrir directement sur la bibliothèque.',
+        homeCountHint: 'Liens affichés au-dessus de la bibliothèque, par section. 0 masque la section.',
         shortcutTitle: 'Raccourci clavier',
         changeShortcut: 'Modifier',
-        saveSettings: 'Enregistrer',
         dangerZone: 'Zone de danger',
         clearAllData: 'Effacer toutes les données',
         clearDataConfirm:
@@ -415,7 +405,6 @@ const LOCALES = {
         allLibraries: 'Alle Bibliotheken',
 
         // Home screen
-        home: 'Start',
         addCurrentSite: 'Aktuelle Seite hinzufügen',
         currentSiteUnavailable: 'Diese Seite kann nicht gespeichert werden',
         currentSiteUnavailableHint: 'Öffnen Sie eine Webseite, um sie zu speichern',
@@ -428,7 +417,6 @@ const LOCALES = {
         paletteSearching: 'Suche…',
         paletteNoResults: 'Kein Link gefunden',
         noAccount: 'Kein Konto?',
-        openFullApp: 'App öffnen',
         profileSettings: 'Profileinstellungen',
         // Form
         url: 'URL',
@@ -464,8 +452,6 @@ const LOCALES = {
         autoFill: 'Automatisch mit Seiteninfo ausfüllen',
         openInNewTab: 'Links in neuem Tab öffnen',
         homeScreen: 'Startbildschirm',
-        homeAllLibraries: 'Alle Bibliotheken anzeigen',
-        homeAllLibrariesHint: 'Favoriten und zuletzt hinzugefügte Links aus all Ihren Bibliotheken. Aus: nur die der aktuellen Bibliothek.',
         openMode: 'LinkPocket öffnen in',
         openModePopup: 'Einem Popup',
         openModePanel: 'Der Seitenleiste',
@@ -474,10 +460,9 @@ const LOCALES = {
         sidePanelFailed: 'Die Seitenleiste konnte nicht geöffnet werden',
         allowPageAccess: 'Zugriff auf diese Seite erlauben',
         allowPageAccessHint: 'Die Seitenleiste benötigt Ihre Erlaubnis, um die aktuelle Seite zu lesen',
-        homeCountHint: 'Anzahl Zeilen pro Bereich. Beide auf 0 setzen, um direkt zur Bibliothek zu öffnen.',
+        homeCountHint: 'Links über der Bibliothek, pro Bereich. 0 blendet den Bereich aus.',
         shortcutTitle: 'Tastenkombination',
         changeShortcut: 'Ändern',
-        saveSettings: 'Speichern',
         dangerZone: 'Gefahrenzone',
         clearAllData: 'Alle Daten löschen',
         clearDataConfirm:

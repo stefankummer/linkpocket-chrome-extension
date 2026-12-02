@@ -996,11 +996,21 @@ textarea {
 
 /* Filter, sort order and display mode — one button, one menu */
 .library-toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
     display: flex;
     align-items: center;
     padding: 8px 12px;
+    background: var(--carbon);
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
+}
+
+/* The menu opens upwards when the toolbar sits low and space is short below */
+.view-menu.up {
+    top: auto;
+    bottom: calc(100% + 6px);
 }
 
 .view-menu-wrap {
@@ -1283,26 +1293,6 @@ textarea {
 .links-empty p { font-size: 13px; color: var(--text-muted); }
 
 /* Library footer */
-.library-footer {
-    padding: 10px 12px;
-    border-top: 1px solid var(--border);
-    flex-shrink: 0;
-}
-
-.open-full-app {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-muted);
-    text-decoration: none;
-    transition: color var(--transition);
-}
-
-.open-full-app .material-symbols-outlined { font-size: 14px; }
-.open-full-app:hover { color: var(--volt); }
 
 /* =========================================================
    BOTTOM NAVIGATION
@@ -1820,7 +1810,21 @@ kbd {
 /* =========================================================
    HOME SCREEN
    ========================================================= */
-.home-scroll {
+/* The library is the start screen: one column scrolls the save shortcut,
+   favorites, recent links and the library itself */
+.library-scroll {
+    flex: 1;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--carbon-lighter) transparent;
+}
+
+.library-scroll > .links-list {
+    flex: none;
+    overflow: visible;
+}
+
+.library-home {
     padding: 12px;
     display: flex;
     flex-direction: column;
@@ -2175,10 +2179,6 @@ kbd {
     padding-bottom: 6px;
 }
 
-.library-add-current {
-    margin: 10px 12px 2px;
-    width: calc(100% - 24px);
-}
 
 /* Avatar picture — replaces the initials when the account has one */
 .avatar-img {

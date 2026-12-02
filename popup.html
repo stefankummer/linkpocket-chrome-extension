@@ -264,90 +264,6 @@
 
 			<!-- Tab Panels -->
 			<main class="app-main">
-				<!-- ── HOME TAB ── -->
-				<div
-					id="homePanel"
-					class="panel active">
-					<div class="panel-scroll home-scroll">
-						<!-- Add the page the user is currently on -->
-						<button
-							type="button"
-							id="addCurrentBtn"
-							class="add-current-card">
-							<span class="add-current-favicon">
-								<img
-									id="addCurrentFavicon"
-									src=""
-									alt="" />
-								<span
-									class="favicon-fallback"
-									style="display: none"
-									>🌐</span
-								>
-							</span>
-							<span class="add-current-text">
-								<span
-									class="add-current-label"
-									data-i18n="addCurrentSite"
-									>Add current site</span
-								>
-								<span
-									class="add-current-url"
-									id="addCurrentUrl"
-									>—</span
-								>
-							</span>
-							<span class="material-symbols-outlined add-current-icon">add_circle</span>
-						</button>
-
-						<!-- Favorites -->
-						<section
-							class="home-section hidden"
-							id="homeFavoritesSection">
-							<div class="home-section-head">
-								<span
-									class="home-section-title"
-									data-i18n="favorites"
-									>Favorites</span
-								>
-								<button
-									type="button"
-									class="home-section-more"
-									data-goto-filter="favorites">
-									<span data-i18n="seeAll">See all</span>
-									<span class="material-symbols-outlined">chevron_right</span>
-								</button>
-							</div>
-							<div
-								class="links-list home-list"
-								id="homeFavoritesList"></div>
-						</section>
-
-						<!-- Recently saved links -->
-						<section
-							class="home-section hidden"
-							id="homeRecentSection">
-							<div class="home-section-head">
-								<span
-									class="home-section-title"
-									data-i18n="recent"
-									>Recent</span
-								>
-								<button
-									type="button"
-									class="home-section-more"
-									data-goto-filter="recent">
-									<span data-i18n="seeAll">See all</span>
-									<span class="material-symbols-outlined">chevron_right</span>
-								</button>
-							</div>
-							<div
-								class="links-list home-list"
-								id="homeRecentList"></div>
-						</section>
-					</div>
-				</div>
-
 				<!-- ── SAVE TAB ── -->
 				<div
 					id="savePanel"
@@ -546,41 +462,93 @@
 					</div>
 				</div>
 
-				<!-- ── LIBRARY TAB ── -->
+				<!-- ── LIBRARY TAB — the start screen ── -->
 				<div
 					id="libraryPanel"
-					class="panel hidden">
-					<!-- Shown only when the home tab is disabled, so saving the
-					     current page stays one click away -->
-					<button
-						type="button"
-						id="libraryAddCurrentBtn"
-						class="add-current-card library-add-current hidden">
-						<span class="add-current-favicon">
-							<img
-								id="libraryAddCurrentFavicon"
-								src=""
-								alt="" />
-							<span
-								class="favicon-fallback"
-								style="display: none"
-								>🌐</span
-							>
-						</span>
-						<span class="add-current-text">
-							<span
-								class="add-current-label"
-								data-i18n="addCurrentSite"
-								>Add current site</span
-							>
-							<span
-								class="add-current-url"
-								id="libraryAddCurrentUrl"
-								>—</span
-							>
-						</span>
-						<span class="material-symbols-outlined add-current-icon">add_circle</span>
-					</button>
+					class="panel active">
+					<!-- One scrolling column: save shortcut, favorites and recent
+					     links, then the library under a toolbar that sticks to the top -->
+					<div
+						class="library-scroll"
+						id="libraryScroll">
+					<div class="library-home">
+						<!-- Add the page the user is currently on -->
+						<button
+							type="button"
+							id="addCurrentBtn"
+							class="add-current-card">
+							<span class="add-current-favicon">
+								<img
+									id="addCurrentFavicon"
+									src=""
+									alt="" />
+								<span
+									class="favicon-fallback"
+									style="display: none"
+									>🌐</span
+								>
+							</span>
+							<span class="add-current-text">
+								<span
+									class="add-current-label"
+									data-i18n="addCurrentSite"
+									>Add current site</span
+								>
+								<span
+									class="add-current-url"
+									id="addCurrentUrl"
+									>—</span
+								>
+							</span>
+							<span class="material-symbols-outlined add-current-icon">add_circle</span>
+						</button>
+
+						<!-- Favorites -->
+						<section
+							class="home-section hidden"
+							id="homeFavoritesSection">
+							<div class="home-section-head">
+								<span
+									class="home-section-title"
+									data-i18n="favorites"
+									>Favorites</span
+								>
+								<button
+									type="button"
+									class="home-section-more"
+									data-goto-filter="favorites">
+									<span data-i18n="seeAll">See all</span>
+									<span class="material-symbols-outlined">chevron_right</span>
+								</button>
+							</div>
+							<div
+								class="links-list home-list"
+								id="homeFavoritesList"></div>
+						</section>
+
+						<!-- Recently saved links -->
+						<section
+							class="home-section hidden"
+							id="homeRecentSection">
+							<div class="home-section-head">
+								<span
+									class="home-section-title"
+									data-i18n="recent"
+									>Recent</span
+								>
+								<button
+									type="button"
+									class="home-section-more"
+									data-goto-filter="recent">
+									<span data-i18n="seeAll">See all</span>
+									<span class="material-symbols-outlined">chevron_right</span>
+								</button>
+							</div>
+							<div
+								class="links-list home-list"
+								id="homeRecentList"></div>
+						</section>
+					</div>
 
 					<!-- Filter, sort order and display mode, folded into one menu:
 					     side by side they no longer fit the 400 px popup -->
@@ -729,17 +697,6 @@
 							<div class="link-skeleton-item"></div>
 						</div>
 					</div>
-					<div
-						class="library-footer"
-						id="libraryFooter"
-						style="display: none">
-						<a
-							href="https://linkpocket.app/dashboard"
-							target="_blank"
-							class="open-full-app">
-							<span data-i18n="openFullApp">Open full app</span>
-							<span class="material-symbols-outlined">open_in_new</span>
-						</a>
 					</div>
 				</div>
 			</main>
@@ -748,10 +705,10 @@
 			<nav class="bottom-nav">
 				<button
 					class="nav-item active"
-					data-tab="home"
-					id="navHome">
-					<span class="material-symbols-outlined">home</span>
-					<span data-i18n="home">Home</span>
+					data-tab="library"
+					id="navLibrary">
+					<span class="material-symbols-outlined">folder_open</span>
+					<span data-i18n="library">Library</span>
 				</button>
 				<button
 					class="nav-item"
@@ -759,13 +716,6 @@
 					id="navSave">
 					<span class="material-symbols-outlined">bookmark_add</span>
 					<span data-i18n="save">Save</span>
-				</button>
-				<button
-					class="nav-item"
-					data-tab="library"
-					id="navLibrary">
-					<span class="material-symbols-outlined">folder_open</span>
-					<span data-i18n="library">Library</span>
 				</button>
 			</nav>
 		</div>
@@ -931,28 +881,6 @@
 					</p>
 				</div>
 
-				<div
-					class="settings-section"
-					id="homeScopeSection">
-					<div class="settings-row toggle-row">
-						<span class="material-symbols-outlined settings-row-icon">library_books</span>
-						<label class="toggle-label">
-							<span data-i18n="homeAllLibraries">Show all libraries</span>
-							<div class="toggle-track">
-								<input
-									type="checkbox"
-									id="homeAllLibrariesSetting" />
-								<span class="toggle-thumb"></span>
-							</div>
-						</label>
-					</div>
-					<p
-						class="settings-hint"
-						data-i18n="homeAllLibrariesHint">
-						Favorites and recent links from all your libraries. Off: only those of the current library.
-					</p>
-				</div>
-
 				<div class="settings-section">
 					<div
 						class="settings-label"
@@ -1039,12 +967,6 @@
 					</p>
 				</div>
 
-				<button
-					id="saveSettingsBtn"
-					class="btn-primary-volt btn-block">
-					<span class="material-symbols-outlined">check</span>
-					<span data-i18n="saveSettings">Save Settings</span>
-				</button>
 
 				<div class="settings-section danger-section">
 					<div

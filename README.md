@@ -69,7 +69,7 @@ Réglage **Ouvrir LinkPocket dans** (`settings.openMode`, `"popup"` par défaut 
   reconstruits à chaque changement de réglage. Le panneau, déjà ouvert ou non,
   réclame le lien en attente dès qu'il est écrit (`storage.onChanged`).
 - **Le panneau reste ouvert** — ouvrir un lien ou enregistrer ne le ferme pas
-  (retour à l'Accueil après une sauvegarde). Il suit l'onglet actif
+  (retour à la Bibliothèque après une sauvegarde). Il suit l'onglet actif
   (`tabs.onActivated` / `onUpdated`) et remet à jour la carte « Ajouter le site
   actuel » et le formulaire, sauf si l'utilisateur a commencé à le remplir ou
   qu'un lien du menu contextuel est en attente.
@@ -81,33 +81,35 @@ Réglage **Ouvrir LinkPocket dans** (`settings.openMode`, `"popup"` par défaut 
 
 ## Onglets
 
-Trois onglets dans la barre du bas : **Accueil**, **Sauvegarder**, **Bibliothèque**.
-Le popup ouvre sur Accueil — sauf quand celui-ci n'a rien à montrer (voir plus bas)
-ou quand un lien est en attente (voir Menu contextuel).
+Deux onglets dans la barre du bas : **Bibliothèque**, l'écran de démarrage, et
+**Sauvegarder**. Le popup ouvre sur Bibliothèque, sauf quand un lien est en
+attente (voir Menu contextuel).
 
-## Écran d'accueil
+## Haut de la bibliothèque (ex-écran d'accueil)
 
-En haut, le bouton **Ajouter le site actuel** remplit le formulaire avec l'onglet
-courant et bascule sur Sauvegarder. Il est désactivé sur les pages non
-enregistrables (`chrome://`, `about:`, tout ce qui n'est pas `http(s)`).
+La Bibliothèque est une seule colonne qui défile (`#libraryScroll`) :
 
-En dessous, deux sections alimentées par `/api/links`, dans cet ordre : **Favoris** puis
-**Récents** (derniers liens enregistrés). Chacune se dimensionne dans les réglages par un
-dropdown de 0 à 10 ; **0 masque la section** et n'émet aucune requête. Les deux
-listes sont mises en cache (`cachedHomeRecent`, `cachedHomeFavorites`) pour
-s'afficher avant la réponse du réseau. « Voir tout » ouvre la Bibliothèque sur le
-filtre correspondant.
+1. le bouton **Ajouter le site actuel**, qui remplit le formulaire avec l'onglet
+   courant et bascule sur Sauvegarder. Il est désactivé sur les pages non
+   enregistrables (tout ce qui n'est pas `http(s)`) ;
+2. **Favoris** puis **Récents** (derniers liens enregistrés), alimentés par
+   `/api/links` et limités à la bibliothèque choisie dans le sélecteur
+   (« Toutes les bibliothèques » les prend toutes). Chacune se dimensionne dans
+   les réglages par un dropdown de 0 à 10 ; **0 masque la section** et n'émet
+   aucune requête. Les deux listes sont mises en cache (`cachedHomeRecent`,
+   `cachedHomeFavorites`) pour s'afficher avant la réponse du réseau. Elles ne
+   s'affichent qu'avec le filtre **Tous** : filtrée sur Favoris ou Récents, la
+   liste du dessous les montre déjà. « Voir tout » passe la liste sur ce filtre ;
+3. la barre de filtres, collée en haut de la colonne au défilement
+   (`position: sticky`), puis les liens.
 
-Quand les deux compteurs valent 0, ou que les deux sections reviennent vides,
-l'onglet Accueil est **retiré de la barre** et le popup ouvre sur Bibliothèque, où
-le bouton « Ajouter le site actuel » réapparaît. La décision n'est prise qu'une
-fois les données chargées : un démarrage à froid ne doit pas être lu comme un
-accueil vide.
+L'ancien réglage « Afficher toutes les bibliothèques » (`homeAllLibraries`) est
+supprimé au chargement des réglages : le sélecteur de bibliothèque le remplace.
 
 ## Bibliothèques multiples
 
 Un sélecteur apparaît sous la recherche **dès qu'il y a plus d'une bibliothèque**,
-partagé par l'Accueil et la Bibliothèque (l'onglet Sauvegarder garde le sien dans
+affiché sur la Bibliothèque (l'onglet Sauvegarder garde le sien dans
 le formulaire ; les deux passent par `selectPortfolio()`, donc ils ne peuvent pas
 diverger). La bibliothèque courante est persistée dans `chrome.storage.local`
 (`selectedPortfolioId`) et rouverte au lancement suivant. Avec une seule
@@ -115,8 +117,8 @@ bibliothèque, aucun `portfolio_id` n'est envoyé — ce qui laisse remonter les
 enregistrés avant l'existence des bibliothèques.
 
 Le sélecteur commence par **Toutes les bibliothèques** (`ALL_LIBRARIES`,
-persisté dans `libraryAllPortfolios`) : l'Accueil et la Bibliothèque n'envoient
-plus de `portfolio_id` (`scoped()`), et la Bibliothèque groupe les liens par
+persisté dans `libraryAllPortfolios`) : les favoris, les récents et la Bibliothèque
+n'envoient plus de `portfolio_id` (`scoped()`), et la Bibliothèque groupe les liens par
 bibliothèque, chacune avec son arbre de dossiers (un `GET /categories` par
 bibliothèque, `fetchAllLibraryFolders()` — l'API ne renvoie les dossiers que
 d'une bibliothèque à la fois). `selectedPortfolioId` reste la bibliothèque de
@@ -147,8 +149,20 @@ dans les 400 px du popup :
   chaque lien une seule fois).
 
 Les trois choix sont persistés (`libraryFilter`, `librarySort`, `libraryView`).
-La hauteur du menu est bornée à l'espace au-dessus de la barre de navigation
-(`toggleViewMenu()`) ; `Échap` ou un clic ailleurs le ferme.
+À l'ouverture du menu (`toggleViewMenu()`), la colonne défile pour amener la
+barre en haut ; une bibliothèque trop courte pour ça ouvre le menu vers le haut
+s'il y a plus de place au-dessus. Sa hauteur reste bornée à la colonne ; `Échap`
+ou un clic ailleurs le ferme.
+
+## Réglages
+
+Pas de bouton Enregistrer : chaque changement d'un contrôle de l'écran Réglages
+est stocké aussitôt (`commitSettings()`, sur l'événement `change`) et confirmé
+par un toast. Choisir le panneau latéral depuis le popup l'ouvre dans la foulée :
+`commitSettings()` reste synchrone jusqu'à `sidePanel.open()`, qui exige le geste
+de l'utilisateur. La destination de sauvegarde rapide est un brouillon
+(`quickSaveDraft`) : choisir une bibliothèque remet le dossier à zéro, et les deux
+sont enregistrés ensemble.
 
 ## Onglet Sauvegarder — page non enregistrable
 
@@ -270,7 +284,7 @@ d'étendre cette table.
 
 ## Statistiques de clics
 
-Ouvrir un lien depuis le popup (Accueil, Bibliothèque, palette de recherche, y
+Ouvrir un lien depuis le popup (favoris, récents, Bibliothèque, palette de recherche, y
 compris clic du milieu ou Ctrl/Cmd+clic) incrémente son `click_count` comme dans
 l'app web : `trackClick()` (`popup.js`) envoie un message `TRACK_CLICK` au script
 d'arrière-plan, qui poste `POST /api/links/{id}/click`. Le relais est nécessaire

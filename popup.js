@@ -143,9 +143,6 @@ const DEFAULT_SETTINGS = {
 	openInNewTab: true,
 	recentCount: DEFAULT_HOME_SECTION_SIZE,
 	favoritesCount: DEFAULT_HOME_SECTION_SIZE,
-	// false: the home screen lists the favorites and recent links of the
-	// current library only; true: those of every library.
-	homeAllLibraries: false,
 	contextMenuEnabled: true,
 	quickSavePortfolioId: null,
 	quickSaveFolderId: null,
@@ -214,7 +211,7 @@ class LinkPocketApp {
 		this.selectedPortfolioId = null;
 		// Folders of the quick save library, which is not always the active one
 		this.quickSaveFolders = [];
-		// Destination being edited in the settings screen, committed on Save
+		// Destination being edited in the settings screen, stored on each change
 		this.quickSaveDraft = { portfolioId: null, folderId: null };
 		// Only a list that actually arrived can prove a stored folder is gone
 		this.quickSaveFoldersLoaded = false;
@@ -246,7 +243,6 @@ class LinkPocketApp {
 		this.homeFavorites = [];
 		this.homeLoaded = false;
 		this.homeLoading = null;
-		this.homeAvailable = true;
 
 		// Active browser tab, or null when it cannot be saved
 		this.currentTab = null;
@@ -269,8 +265,8 @@ class LinkPocketApp {
 		this.paletteQuery = "";
 		this.paletteRequestId = 0;
 
-		// Active tab
-		this.activeTab = "home";
+		// Active tab — the library is the start screen
+		this.activeTab = "library";
 
 		// Connection state: 'online' | 'offline' | 'unknown'
 		this.connection = "unknown";
@@ -448,6 +444,9 @@ class LinkPocketApp {
 				if (data.settings?.showFavorites === false) this.settings.favoritesCount = 0;
 				delete this.settings.showRecent;
 				delete this.settings.showFavorites;
+				// 1.1.2 had a "show all libraries" switch for the home screen; the
+				// library switcher's "All libraries" entry replaces it.
+				delete this.settings.homeAllLibraries;
 
 				// Stored counts may come from an older build or a hand-edited
 				// profile: clamp them so the home screen cannot request an absurd page.
@@ -482,18 +481,15 @@ class LinkPocketApp {
 		document.getElementById("contextMenuSetting").checked = this.settings.contextMenuEnabled !== false;
 		document.getElementById("recentCountSelect").value = String(this.settings.recentCount);
 		document.getElementById("favoritesCountSelect").value = String(this.settings.favoritesCount);
-		document.getElementById("homeAllLibrariesSetting").checked = this.settings.homeAllLibraries === true;
 		document.getElementById("openModeSelect").value = this.settings.openMode === "panel" ? "panel" : "popup";
 		// Firefox for Android and older Chromium builds have no side panel
 		document.getElementById("openModeSection").classList.toggle("hidden", !sidePanelSupported());
-		// With a single library there is nothing to choose between
-		document.getElementById("homeScopeSection").classList.toggle("hidden", this.portfolios.length <= 1);
 		this.closePalette();
 		this.showScreen("settingsScreen");
 		this.renderShortcutHint();
 
-		// The destination is only committed on Save, so the screen edits a draft
-		// rather than the live settings.
+		// The destination is edited as a draft: picking a library resets the
+		// folder before both are stored together (commitSettings).
 		this.quickSaveDraft = {
 			portfolioId: this.resolvedQuickSavePortfolioId(),
 			folderId: this.settings.quickSaveFolderId ?? null,
@@ -504,6 +500,52 @@ class LinkPocketApp {
 		this.renderQuickSaveDestination();
 		await this.loadQuickSaveFolders(this.quickSaveDraft.portfolioId);
 		this.renderQuickSaveDestination();
+	}
+
+	/**
+	 * Read every control into the settings and store them — called on each
+	 * change. Must stay synchronous until the side panel has been asked to
+	 * open: sidePanel.open() needs the user gesture, which an await would lose.
+	 */
+	async commitSettings(changedId) {
+		const openMode = sidePanelSupported() && document.getElementById("openModeSelect").value === "panel" ? "panel" : "popup";
+		// Switching from the popup: open the panel right away, inside the gesture
+		const switchToPanel = openMode === "panel" && this.settings.openMode !== "panel" && !IS_SIDE_PANEL;
+		const panelOpening = switchToPanel ? openSidePanel(this.windowId).then(() => true, () => false) : null;
+		this.settings.openMode = openMode;
+
+		this.settings.language = document.getElementById("languageSelect").value;
+		this.settings.theme = document.getElementById("themeSelect").value;
+		this.settings.autoGetSelection = document.getElementById("autoGetSelection").checked;
+		this.settings.openInNewTab = document.getElementById("openInNewTabSetting").checked;
+		this.settings.contextMenuEnabled = document.getElementById("contextMenuSetting").checked;
+		this.settings.recentCount = this.normalizeSectionSize(document.getElementById("recentCountSelect").value);
+		this.settings.favoritesCount = this.normalizeSectionSize(document.getElementById("favoritesCountSelect").value);
+
+		// The draft is the truth — the render keeps it honest. The lookup only
+		// serves to pin the folder's own library, so the pair cannot disagree.
+		const quickFolder = (this.quickSaveFolders || []).find((f) => f.id == this.quickSaveDraft.folderId) || null;
+		this.settings.quickSaveFolderId = this.quickSaveDraft.folderId ?? null;
+		this.settings.quickSavePortfolioId = quickFolder?.portfolio_id ?? this.quickSaveDraft.portfolioId ?? null;
+
+		await this.saveSettings();
+		this.applyTheme();
+		this.applyLanguage();
+		this.renderShortcutHint();
+		// Re-render the current-site card: applyLanguage() only touches
+		// static [data-i18n] nodes, not text written from JS.
+		this.renderCurrentSiteCard();
+
+		// A bigger section may need rows the last fetch did not bring back
+		if (changedId === "recentCountSelect" || changedId === "favoritesCountSelect") {
+			this.homeLoaded = false;
+			await this.loadHome();
+		}
+
+		this.showToast(this.t("settingsSaved") || "Settings saved");
+
+		// The panel now carries the extension: the popup steps aside
+		if (panelOpening && (await panelOpening)) window.close();
 	}
 
 	/** The stored library, or the active one while nothing has been chosen. */
@@ -977,7 +1019,7 @@ class LinkPocketApp {
 		this.updateUserUI();
 		this.showScreen("appScreen");
 		this.renderLibraryControls();
-		this.switchTab(this.pendingLink ? "save" : "home");
+		this.switchTab(this.pendingLink ? "save" : "library");
 		this.setupPickers();
 		if (!hasCache) this.showLoading();
 		if (this.pendingLink) this.applyPendingLink();
@@ -1204,10 +1246,7 @@ class LinkPocketApp {
 		const ok = await this.syncSession({ silent: true });
 		if (ok && this.activeTab === "library") {
 			this.linksLoaded = false;
-			await this.loadLibrary();
-		}
-		if (ok && this.activeTab === "home") {
-			await this.loadHome({ force: true });
+			await Promise.all([this.loadHome({ force: true }), this.loadLibrary()]);
 		}
 
 		btn.disabled = false;
@@ -1369,7 +1408,6 @@ class LinkPocketApp {
 		const needsAccess = !this.currentTab && !this.pageAccess;
 		const cards = [
 			{ btn: "addCurrentBtn", url: "addCurrentUrl", img: "addCurrentFavicon" },
-			{ btn: "libraryAddCurrentBtn", url: "libraryAddCurrentUrl", img: "libraryAddCurrentFavicon" },
 		];
 
 		for (const ids of cards) {
@@ -1525,8 +1563,6 @@ class LinkPocketApp {
 	// ─── Navigation ──────────────────────────────────────────────────────────
 
 	switchTab(tab) {
-		// The home tab disappears when it has nothing to show
-		if (tab === "home" && !this.homeAvailable) tab = "library";
 		this.activeTab = tab;
 
 		// Update nav buttons
@@ -1535,7 +1571,7 @@ class LinkPocketApp {
 		});
 
 		// Show/hide panels
-		const panels = { home: "homePanel", save: "savePanel", library: "libraryPanel" };
+		const panels = { save: "savePanel", library: "libraryPanel" };
 		Object.entries(panels).forEach(([name, id]) => {
 			const panel = document.getElementById(id);
 			panel.classList.toggle("hidden", name !== tab);
@@ -1545,14 +1581,10 @@ class LinkPocketApp {
 		// The save tab has its own library picker in the form
 		this.renderPortfolioBar();
 
-		if (tab === "home") {
+		if (tab === "library") {
+			// Favorites and recent links head the library
 			this.renderHome();
 			if (!this.homeLoaded) this.loadHome();
-		}
-
-		if (tab === "library") {
-			// Re-render even when loaded: the filter may have changed elsewhere
-			// (home "see all") since the list was last drawn.
 			if (!this.linksLoaded) this.loadLibrary();
 			else this.renderLinks(this.links);
 		}
@@ -1588,8 +1620,8 @@ class LinkPocketApp {
 		}
 
 		const [recent, favorites] = await Promise.all([
-			recentCount ? this.fetchLinks(this.homeScoped({ per_page: recentCount })).catch(() => null) : null,
-			favoritesCount ? this.fetchLinks(this.homeScoped({ per_page: favoritesCount, favorite: 1 })).catch(() => null) : null,
+			recentCount ? this.fetchLinks(this.scoped({ per_page: recentCount })).catch(() => null) : null,
+			favoritesCount ? this.fetchLinks(this.scoped({ per_page: favoritesCount, favorite: 1 })).catch(() => null) : null,
 		]);
 
 		// `per_page` is honoured by recent API versions only — slice defensively
@@ -1602,33 +1634,17 @@ class LinkPocketApp {
 		this.renderHome();
 	}
 
+	/**
+	 * Favorites, then recent links, above the library — as many as the
+	 * settings ask for, none at 0. While the library itself is filtered to
+	 * favorites or recent links, repeating them above would only double them.
+	 */
 	renderHome() {
 		const { recentCount, favoritesCount } = this.settings;
+		const shown = this.linksFilter === "all";
 
-		const recentShown = this.renderHomeSection("homeRecentSection", "homeRecentList", this.homeRecent.slice(0, recentCount));
-		const favoritesShown = this.renderHomeSection("homeFavoritesSection", "homeFavoritesList", this.homeFavorites.slice(0, favoritesCount));
-
-		// Both counts at 0 is a settings decision — answerable straight away.
-		// Anything else has to wait for the first fetch, otherwise a cold start
-		// would read as "empty" and drop the home tab before it loaded.
-		const bothOff = !recentCount && !favoritesCount;
-		if (bothOff || this.homeLoaded) {
-			this.applyHomeAvailability(!bothOff && (recentShown || favoritesShown));
-		}
-	}
-
-	/**
-	 * An empty home tab is worse than no home tab: when both sections are set to
-	 * 0 or come back empty, hide the tab entirely, fall back to the library and
-	 * move the "add current site" button there so it stays one click away.
-	 */
-	applyHomeAvailability(hasContent) {
-		this.homeAvailable = hasContent;
-
-		document.getElementById("navHome").classList.toggle("hidden", !hasContent);
-		document.getElementById("libraryAddCurrentBtn").classList.toggle("hidden", hasContent);
-
-		if (!hasContent && this.activeTab === "home") this.switchTab("library");
+		this.renderHomeSection("homeFavoritesSection", "homeFavoritesList", shown ? this.homeFavorites.slice(0, favoritesCount) : []);
+		this.renderHomeSection("homeRecentSection", "homeRecentList", shown ? this.homeRecent.slice(0, recentCount) : []);
 	}
 
 	/** Returns whether the section ended up visible. */
@@ -1662,11 +1678,6 @@ class LinkPocketApp {
 	/** "All libraries" is only a choice when there are several to merge. */
 	showingAllLibraries() {
 		return this.allLibraries && this.portfolios.length > 1;
-	}
-
-	/** Home sections follow the selected library unless set to show them all. */
-	homeScoped(params = {}) {
-		return this.settings.homeAllLibraries ? params : this.scoped(params);
 	}
 
 	/** The switcher only earns its space when there is something to switch to. */
@@ -1807,7 +1818,6 @@ class LinkPocketApp {
 	renderLinks(links) {
 		const list = document.getElementById("linksList");
 		const empty = document.getElementById("linksEmpty");
-		const footer = document.getElementById("libraryFooter");
 
 		list.querySelectorAll(".folder-group, .link-card").forEach((el) => el.remove());
 		list.classList.toggle("view-compact", this.linksView === "compact");
@@ -1815,13 +1825,11 @@ class LinkPocketApp {
 
 		if (!links || links.length === 0) {
 			empty.style.display = "";
-			footer.style.display = "none";
 			list.style.opacity = "1";
 			return;
 		}
 
 		empty.style.display = "none";
-		footer.style.display = "";
 
 		// "Recent" is a flat timeline: folder groups would hide what arrived
 		// last. The cut keeps the N newest, then the sort picker orders them.
@@ -2522,7 +2530,7 @@ class LinkPocketApp {
 				await Promise.all([this.fetchTags(), this.fetchFolders(), this.fetchAiPlan()]);
 				this.setupPickers();
 				this.renderLibraryControls();
-				this.switchTab(this.pendingLink ? "save" : "home");
+				this.switchTab(this.pendingLink ? "save" : "library");
 				if (this.pendingLink) this.applyPendingLink();
 				else this.focusSearch();
 				await this.loadCurrentTab();
@@ -2591,7 +2599,6 @@ class LinkPocketApp {
 			this.focusElement("linkTitle");
 		};
 		document.getElementById("addCurrentBtn").addEventListener("click", addCurrent);
-		document.getElementById("libraryAddCurrentBtn").addEventListener("click", addCurrent);
 
 		// ── Library switcher ──
 		document.getElementById("globalPortfolioSelect").addEventListener("change", (e) => {
@@ -2624,19 +2631,12 @@ class LinkPocketApp {
 			if (card && e.button === 1) this.trackClick(card.dataset.linkId);
 		});
 
-		// ── Home: "see all" jumps to the matching library filter ──
-		document.getElementById("homePanel").addEventListener("click", (e) => {
+		// ── "See all": the library below switches to that filter ──
+		document.getElementById("libraryPanel").addEventListener("click", (e) => {
 			const more = e.target.closest("[data-goto-filter]");
 			if (!more) return;
-
-			const filter = more.dataset.gotoFilter;
-			if (filter !== this.linksFilter) {
-				if (!this.datasetShared(this.linksFilter, filter)) this.linksLoaded = false;
-				this.linksFilter = filter;
-				this.cacheSession({ libraryFilter: this.linksFilter });
-				this.renderLibraryControls();
-			}
-			this.switchTab("library");
+			this.setLinksFilter(more.dataset.gotoFilter);
+			document.getElementById("libraryScroll").scrollTop = 0;
 		});
 
 		// ── Settings from dropdown ──
@@ -2663,45 +2663,11 @@ class LinkPocketApp {
 			this.showScreen("appScreen");
 		});
 
-		document.getElementById("saveSettingsBtn").addEventListener("click", async () => {
-			const openMode = sidePanelSupported() && document.getElementById("openModeSelect").value === "panel" ? "panel" : "popup";
-			// Switching from the popup: open the panel right away, which must
-			// happen inside the click (user gesture), before any await.
-			const switchToPanel = openMode === "panel" && this.settings.openMode !== "panel" && !IS_SIDE_PANEL;
-			const panelOpening = switchToPanel ? openSidePanel(this.windowId).then(() => true, () => false) : null;
-			this.settings.openMode = openMode;
-
-			this.settings.language = document.getElementById("languageSelect").value;
-			this.settings.theme = document.getElementById("themeSelect").value;
-			this.settings.autoGetSelection = document.getElementById("autoGetSelection").checked;
-			this.settings.openInNewTab = document.getElementById("openInNewTabSetting").checked;
-			this.settings.contextMenuEnabled = document.getElementById("contextMenuSetting").checked;
-			this.settings.recentCount = this.normalizeSectionSize(document.getElementById("recentCountSelect").value);
-			this.settings.favoritesCount = this.normalizeSectionSize(document.getElementById("favoritesCountSelect").value);
-			this.settings.homeAllLibraries = document.getElementById("homeAllLibrariesSetting").checked;
-
-			// The draft is the truth — the render keeps it honest. The lookup only
-			// serves to pin the folder's own library, so the pair cannot disagree.
-			const quickFolder = (this.quickSaveFolders || []).find((f) => f.id == this.quickSaveDraft.folderId) || null;
-			this.settings.quickSaveFolderId = this.quickSaveDraft.folderId ?? null;
-			this.settings.quickSavePortfolioId = quickFolder?.portfolio_id ?? this.quickSaveDraft.portfolioId ?? null;
-
-			await this.saveSettings();
-			this.applyTheme();
-			this.applyLanguage();
-			this.renderShortcutHint();
-			// Re-render the current-site card: applyLanguage() only touches
-			// static [data-i18n] nodes, not text written from JS.
-			this.renderCurrentSiteCard();
-
-			// A bigger section may need rows the last fetch did not bring back
-			this.homeLoaded = false;
-			await this.loadHome();
-
-			this.showToast(this.t("settingsSaved") || "Settings saved");
-
-			// The panel now carries the extension: the popup steps aside
-			if (panelOpening && (await panelOpening)) window.close();
+		// ── Settings apply as soon as a control changes: no Save button ──
+		// The clear-data button lives in the same screen but is no setting.
+		document.getElementById("settingsScreen").addEventListener("change", (e) => {
+			if (e.target.closest(".danger-section")) return;
+			this.commitSettings(e.target.id);
 		});
 
 		const shortcutsBtn = document.getElementById("shortcutsBtn");
@@ -2773,7 +2739,7 @@ class LinkPocketApp {
 
 				// Job done: close the popup once the toast has been seen. The side
 				// panel stays open and goes back home, where the new link shows.
-				if (IS_SIDE_PANEL) this.switchTab("home");
+				if (IS_SIDE_PANEL) this.switchTab("library");
 				else setTimeout(() => window.close(), 900);
 			} catch (err) {
 				if (err.status === 401) {
@@ -2921,12 +2887,24 @@ class LinkPocketApp {
 		const menu = document.getElementById("viewMenu");
 		menu.classList.toggle("hidden", !open);
 		document.getElementById("viewMenuBtn").setAttribute("aria-expanded", String(open));
+		menu.classList.remove("up");
 		if (!open) return;
 
-		// Stay above the bottom navigation, whatever sits above the toolbar
-		// (the "add current site" card) and however short the side panel is.
-		const bottom = document.querySelector(".app-main").getBoundingClientRect().bottom;
-		menu.style.maxHeight = `${Math.max(160, bottom - menu.getBoundingClientRect().top - 8)}px`;
+		// The toolbar sits under the favorites and recent links: bring it to the
+		// top of the column first, so the menu has the height below it.
+		const scroller = document.getElementById("libraryScroll");
+		const toolbar = document.querySelector(".library-toolbar");
+		scroller.scrollTop += toolbar.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+
+		// A short library cannot scroll that far: open upwards when there is
+		// more room above. Either way, stay inside the column.
+		const area = scroller.getBoundingClientRect();
+		const bar = toolbar.getBoundingClientRect();
+		const below = area.bottom - bar.bottom - 8;
+		const above = bar.top - area.top - 8;
+		const up = menu.scrollHeight > below && above > below;
+		menu.classList.toggle("up", up);
+		menu.style.maxHeight = `${Math.max(120, up ? above : below)}px`;
 	}
 
 	async setLinksFilter(filter) {
@@ -2936,6 +2914,7 @@ class LinkPocketApp {
 		this.linksFilter = filter;
 		this.cacheSession({ libraryFilter: this.linksFilter });
 		this.renderLibraryControls();
+		this.renderHome();
 
 		// "all" and "recent" share the same rows: switching between them is
 		// a pure re-render. Only entering/leaving "favorites" refetches.

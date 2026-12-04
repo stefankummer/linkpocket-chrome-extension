@@ -127,11 +127,18 @@ const UNFILED_ID = "__unfiled__";
 /** Value of the library switcher entry that lifts the library scope. */
 const ALL_LIBRARIES = "all";
 
-/** Library display modes, in menu order; the first one is the default. */
-const LIBRARY_VIEWS = ["normal", "compact", "list"];
+/**
+ * Display modes, in toolbar order; the first one is the default. The library,
+ * the favorites and the recent links share the same four.
+ */
+const LIBRARY_VIEWS = ["normal", "compact", "list", "icons"];
+const HOME_VIEWS = LIBRARY_VIEWS;
 
-/** Favorites and recent links add a grid of icons to the library's modes. */
-const HOME_VIEWS = [...LIBRARY_VIEWS, "icons"];
+/** Library grouping: the folder tree (default) or every link in one flat list. */
+const LIBRARY_GROUPINGS = ["folders", "flat"];
+
+/** The first favorites open with the keys 1–9, as on the web app's home page. */
+const FAVORITE_SHORTCUTS = 9;
 
 /**
  * Single source of truth so a reset restores exactly what a fresh install has.
@@ -224,13 +231,15 @@ class LinkPocketApp {
 		this.aiPlan = null; // { plan, canUseAI, aiQuota } — AI buttons stay hidden until known
 		this.aiPlanError = null; // HTTP status of the last failed /plan call (404 = outdated API)
 
-		// Library state. The filter picks *which* links are listed (all /
-		// recently saved / favorites); the sort picks their order — the two are
-		// independent, and both survive popup reopens via chrome.storage.local.
+		// Library state. The filter picks *which* links are listed: "all", or
+		// "recent" / "favorites" after a "See all" — never stored, every open
+		// starts on the whole library. The sort picks their order, the grouping
+		// folders or one flat list, the view how rows look; those three survive
+		// popup reopens via chrome.storage.local.
 		this.links = [];
 		this.linksFilter = "all";
 		this.linksSort = "recent";
-		// How rows look: normal cards, compact one-liners, or a flat list
+		this.linksGrouping = LIBRARY_GROUPINGS[0];
 		this.linksView = LIBRARY_VIEWS[0];
 		this.linksLoaded = false;
 		this.collapsedFolders = new Set();
@@ -665,7 +674,7 @@ class LinkPocketApp {
 	 */
 	async loadSession() {
 		return new Promise((resolve) => {
-			const keys = ["apiKey", "cachedUser", "cachedFolders", "cachedTags", "cachedPortfolios", "selectedPortfolioId", "cachedHomeRecent", "cachedHomeFavorites", "collapsedFolders", "libraryFilter", "librarySort", "libraryView", "libraryAllPortfolios", "homeViews"];
+			const keys = ["apiKey", "cachedUser", "cachedFolders", "cachedTags", "cachedPortfolios", "selectedPortfolioId", "cachedHomeRecent", "cachedHomeFavorites", "collapsedFolders", "librarySort", "libraryView", "libraryGrouping", "libraryAllPortfolios", "homeViews"];
 			chrome.storage.local.get(keys, (data) => {
 				this.apiKey = data.apiKey || null;
 				this.user = data.cachedUser || null;
@@ -679,10 +688,14 @@ class LinkPocketApp {
 				// Folders are expanded by default: only the closed ones are stored,
 				// so a folder created later shows up open rather than hidden.
 				this.collapsedFolders = new Set(data.collapsedFolders || []);
-				// Restore the library view exactly as the user left it.
-				if (["all", "recent", "favorites"].includes(data.libraryFilter)) this.linksFilter = data.libraryFilter;
+				// Restore the library view as the user left it — the "See all"
+				// filter aside, which is a detour, not a setting.
 				if (["recent", "alpha", "alphaDesc", "clicks"].includes(data.librarySort)) this.linksSort = data.librarySort;
 				if (LIBRARY_VIEWS.includes(data.libraryView)) this.linksView = data.libraryView;
+				if (LIBRARY_GROUPINGS.includes(data.libraryGrouping)) this.linksGrouping = data.libraryGrouping;
+				// Before 1.3.0 the "list" view also meant "no folders": keep that
+				// look for whoever had picked it, until they choose a grouping.
+				else if (data.libraryView === "list") this.linksGrouping = "flat";
 				this.allLibraries = data.libraryAllPortfolios === true;
 				for (const section of Object.keys(this.homeViews)) {
 					if (HOME_VIEWS.includes(data.homeViews?.[section])) this.homeViews[section] = data.homeViews[section];
@@ -708,7 +721,7 @@ class LinkPocketApp {
 		this.apiKey = null;
 		this.user = null;
 		return new Promise((resolve) => {
-			chrome.storage.local.remove(["apiKey", "cachedUser", "cachedFolders", "cachedTags", "cachedPortfolios", "selectedPortfolioId", "cachedHomeRecent", "cachedHomeFavorites", "collapsedFolders", "libraryFilter", "librarySort", "libraryView", "libraryAllPortfolios", "homeViews"], resolve);
+			chrome.storage.local.remove(["apiKey", "cachedUser", "cachedFolders", "cachedTags", "cachedPortfolios", "selectedPortfolioId", "cachedHomeRecent", "cachedHomeFavorites", "collapsedFolders", "libraryFilter", "librarySort", "libraryView", "libraryGrouping", "libraryAllPortfolios", "homeViews"], resolve);
 		});
 	}
 
@@ -727,6 +740,7 @@ class LinkPocketApp {
 					this.links = [];
 					this.linksFilter = "all";
 					this.linksSort = "recent";
+					this.linksGrouping = LIBRARY_GROUPINGS[0];
 					this.linksView = LIBRARY_VIEWS[0];
 					this.linksLoaded = false;
 					this.allLibraries = false;
@@ -1652,8 +1666,17 @@ class LinkPocketApp {
 		const { recentCount, favoritesCount } = this.settings;
 		const shown = this.linksFilter === "all";
 
-		this.renderHomeSection("homeFavoritesSection", "homeFavoritesList", shown ? this.homeFavorites.slice(0, favoritesCount) : [], this.homeViews.favorites);
+		this.renderHomeSection("homeFavoritesSection", "homeFavoritesList", shown ? this.homeFavorites.slice(0, favoritesCount) : [], this.homeViews.favorites, { shortcuts: true });
 		this.renderHomeSection("homeRecentSection", "homeRecentList", shown ? this.homeRecent.slice(0, recentCount) : [], this.homeViews.recent);
+	}
+
+	/**
+	 * The favorites the keys 1–9 open: the ones on screen, in their order —
+	 * exactly those carrying a number badge.
+	 */
+	favoriteShortcutTargets() {
+		if (this.linksFilter !== "all") return [];
+		return this.homeFavorites.slice(0, Math.min(this.settings.favoritesCount, FAVORITE_SHORTCUTS));
 	}
 
 	setHomeView(section, view) {
@@ -1664,7 +1687,7 @@ class LinkPocketApp {
 	}
 
 	/** Returns whether the section ended up visible. */
-	renderHomeSection(sectionId, listId, links, view = HOME_VIEWS[0]) {
+	renderHomeSection(sectionId, listId, links, view = HOME_VIEWS[0], { shortcuts = false } = {}) {
 		const section = document.getElementById(sectionId);
 		const visible = links.length > 0;
 		section.classList.toggle("hidden", !visible);
@@ -1672,7 +1695,7 @@ class LinkPocketApp {
 		// Always rewrite the list, even when hidden: leaving stale cards behind
 		// would show yesterday's links the next time the section reappears.
 		const list = document.getElementById(listId);
-		list.replaceChildren(...links.map((link) => this.createLinkCard(link)));
+		list.replaceChildren(...links.map((link, i) => this.createLinkCard(link, { shortcut: shortcuts && i < FAVORITE_SHORTCUTS ? i + 1 : null })));
 		for (const mode of HOME_VIEWS.slice(1)) list.classList.toggle(`view-${mode}`, view === mode);
 		section.querySelectorAll("[data-home-view]").forEach((btn) => {
 			btn.setAttribute("aria-pressed", String(btn.dataset.homeView === view));
@@ -1841,8 +1864,10 @@ class LinkPocketApp {
 		const empty = document.getElementById("linksEmpty");
 
 		list.querySelectorAll(".folder-group, .link-card").forEach((el) => el.remove());
-		list.classList.toggle("view-compact", this.linksView === "compact");
-		list.classList.toggle("view-list", this.linksView === "list");
+		for (const mode of LIBRARY_VIEWS.slice(1)) list.classList.toggle(`view-${mode}`, this.linksView === mode);
+		// "Recent" is always flat; otherwise the grouping picker decides
+		const flat = this.linksFilter === "recent" || this.linksGrouping === "flat";
+		list.classList.toggle("grouped", !flat);
 
 		if (!links || links.length === 0) {
 			empty.style.display = "";
@@ -1862,8 +1887,9 @@ class LinkPocketApp {
 			return;
 		}
 
-		// List mode: one flat list in the picked order, each link once
-		if (this.linksView === "list") {
+		// Flat: every link of every folder in one list, in the picked order,
+		// each link once (a link in two folders is listed twice when grouped)
+		if (flat) {
 			this.sortLinks(links).forEach((link) => list.insertBefore(this.createLinkCard(link), empty));
 			list.style.opacity = "1";
 			return;
@@ -2073,8 +2099,11 @@ class LinkPocketApp {
 		return /^https?:\/\//i.test(url || "") ? url : null;
 	}
 
-	/** One row, shared by the library list and both home sections. */
-	createLinkCard(link) {
+	/**
+	 * One row, shared by the library list and both home sections. `shortcut`
+	 * (1–9) adds the number badge of a favorite the keyboard opens.
+	 */
+	createLinkCard(link, { shortcut = null } = {}) {
 		const href = this.safeHref(link.url);
 		const card = document.createElement("a");
 		card.href = href || "#";
@@ -2096,7 +2125,11 @@ class LinkPocketApp {
 			? `<span class="material-symbols-outlined link-fav-icon" style="font-variation-settings:'FILL' 1">bookmark</span>`
 			: "";
 
+		const favLabel = this.escapeHtml(this.t(link.is_favorite ? "removeFromFavorites" : "addToFavorites"));
+		const shortcutHtml = shortcut ? `<kbd class="link-shortcut">${Number(shortcut)}</kbd>` : "";
+
 		card.innerHTML = `
+                ${shortcutHtml}
                 <div class="link-favicon-wrap">${faviconHtml}</div>
                 <div class="link-info">
                     <div class="link-title">${this.escapeHtml(link.title || link.url)}</div>
@@ -2105,10 +2138,68 @@ class LinkPocketApp {
                         ${favIcon}
                     </div>
                 </div>
+                <span class="link-fav-toggle${link.is_favorite ? " is-on" : ""}" role="button" tabindex="0" data-fav-toggle title="${favLabel}" aria-label="${favLabel}" aria-pressed="${link.is_favorite ? "true" : "false"}"><span class="material-symbols-outlined">bookmark</span></span>
                 <span class="material-symbols-outlined link-card-open">open_in_new</span>
             `;
 
 		return card;
+	}
+
+	// ─── Favorites ───────────────────────────────────────────────────────────
+
+	/** Every list holding a copy of the link — they must all agree. */
+	linkCopies(id) {
+		return [this.links, this.homeRecent, this.homeFavorites, this.paletteResults]
+			.flatMap((list) => list || [])
+			.filter((link) => String(link.id) === String(id));
+	}
+
+	/**
+	 * Add to / remove from the favorites (per user, on the server). The flag
+	 * flips everywhere at once — optimistic, so the click answers even on a
+	 * slow network — and flips back if the server refuses. A new favorite then
+	 * refetches the section, to take its place in the server's order.
+	 */
+	async toggleLinkFavorite(linkId) {
+		const copies = this.linkCopies(linkId);
+		const was = copies[0]?.is_favorite === true;
+		const before = { links: this.links, homeFavorites: this.homeFavorites };
+
+		const apply = (value) => {
+			for (const link of copies) link.is_favorite = value;
+			if (!value) {
+				const others = (list) => list.filter((link) => String(link.id) !== String(linkId));
+				this.homeFavorites = others(this.homeFavorites);
+				// "See all" favorites: a link taken out leaves the list
+				if (this.linksFilter === "favorites") this.links = others(this.links);
+			}
+			this.renderHome();
+			if (this.linksLoaded) this.renderLinks(this.links);
+		};
+
+		apply(!was);
+
+		try {
+			await this.toggleFavorite(linkId);
+		} catch (err) {
+			for (const link of copies) link.is_favorite = was;
+			this.links = before.links;
+			this.homeFavorites = before.homeFavorites;
+			this.renderHome();
+			if (this.linksLoaded) this.renderLinks(this.links);
+			if (err.status === 401) {
+				await this.forgetSession();
+				this.showScreen("loginScreen");
+				this.showToast(this.t("sessionExpired"), "error");
+				return;
+			}
+			this.showToast(err.message || this.t("favoriteFailed"), "error");
+			return;
+		}
+
+		this.cacheSession({ cachedHomeRecent: this.homeRecent, cachedHomeFavorites: this.homeFavorites });
+		this.showToast(this.t(was ? "removedFromFavorites" : "addedToFavorites"));
+		if (!was) this.loadHome({ force: true });
 	}
 
 	// ─── Command palette ─────────────────────────────────────────────────────
@@ -2641,6 +2732,14 @@ class LinkPocketApp {
 		document.addEventListener("click", (e) => {
 			const card = e.target.closest(".link-card");
 			if (!card) return;
+			// The bookmark button on the card toggles the favorite, never opens
+			const favToggle = e.target.closest("[data-fav-toggle]");
+			if (favToggle) {
+				e.preventDefault();
+				e.stopPropagation();
+				this.toggleLinkFavorite(card.dataset.linkId);
+				return;
+			}
 			if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) {
 				this.trackClick(card.dataset.linkId);
 				return;
@@ -2651,7 +2750,37 @@ class LinkPocketApp {
 		// Middle click opens the anchor in a background tab: count it too
 		document.addEventListener("auxclick", (e) => {
 			const card = e.target.closest(".link-card");
-			if (card && e.button === 1) this.trackClick(card.dataset.linkId);
+			if (card && e.button === 1 && !e.target.closest("[data-fav-toggle]")) this.trackClick(card.dataset.linkId);
+		});
+		// The toggle is focusable inside the link: Enter / Space must not open it
+		document.addEventListener("keydown", (e) => {
+			const favToggle = e.target.closest?.("[data-fav-toggle]");
+			if (!favToggle || (e.key !== "Enter" && e.key !== " ")) return;
+			e.preventDefault();
+			e.stopPropagation();
+			this.toggleLinkFavorite(favToggle.closest(".link-card").dataset.linkId);
+		});
+
+		// ── Keys 1–9 open the favorites carrying that number, as on the web
+		// app's home page. The search field has the focus on open: while it is
+		// empty a digit is a shortcut, once something is typed it is text.
+		document.addEventListener("keydown", (e) => {
+			if (!/^[1-9]$/.test(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
+			if (this.activeTab !== "library" || document.getElementById("appScreen").classList.contains("hidden")) return;
+			const el = document.activeElement;
+			const search = document.getElementById("globalSearchInput");
+			const typing = el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
+			if (typing && !(el === search && !search.value)) return;
+			const link = this.favoriteShortcutTargets()[Number(e.key) - 1];
+			if (!link) return;
+			e.preventDefault();
+			this.openLink(link.url, link.id);
+		});
+
+		// ── "Back" after a "See all": the whole library again ──
+		document.getElementById("libraryBackBtn").addEventListener("click", () => {
+			this.setLinksFilter("all");
+			document.getElementById("libraryScroll").scrollTop = 0;
 		});
 
 		// ── "See all": the library below switches to that filter ──
@@ -2659,6 +2788,17 @@ class LinkPocketApp {
 			const viewBtn = e.target.closest("[data-home-view]");
 			if (viewBtn) {
 				this.setHomeView(viewBtn.dataset.homeSection, viewBtn.dataset.homeView);
+				return;
+			}
+			// Library toolbar: display mode, folders or flat list
+			const libraryView = e.target.closest(".library-tools [data-view]");
+			if (libraryView) {
+				this.setLinksView(libraryView.dataset.view);
+				return;
+			}
+			const grouping = e.target.closest("[data-grouping]");
+			if (grouping) {
+				this.setLinksGrouping(grouping.dataset.grouping);
 				return;
 			}
 			const more = e.target.closest("[data-goto-filter]");
@@ -2757,8 +2897,16 @@ class LinkPocketApp {
 				const portfolioId = this.selectedFolder?.portfolio_id || this.selectedPortfolioId;
 				if (portfolioId) body.portfolio_id = portfolioId;
 
-				await this.createLink(body);
-				this.showToast(this.t("linkSaved") || "Link saved!");
+				const created = await this.createLink(body);
+
+				// Into the favorites: a second call, which the API has always had
+				let favoriteFailed = false;
+				const newId = (created?.data || created)?.id;
+				if (document.getElementById("linkFavorite").checked && newId) {
+					await this.toggleFavorite(newId).catch(() => (favoriteFailed = true));
+				}
+				if (favoriteFailed) this.showToast(this.t("savedNotFavorite"), "error");
+				else this.showToast(this.t("linkSaved") || "Link saved!");
 				this.resetSaveForm();
 
 				// The new link belongs at the top of both lists
@@ -2865,17 +3013,15 @@ class LinkPocketApp {
 			this.retryConnection();
 		});
 
-		// ── Library: options menu (filter, sort order, display mode) ──
+		// ── Library: sort menu ──
 		const viewMenu = document.getElementById("viewMenu");
 		const viewMenuBtn = document.getElementById("viewMenuBtn");
 		viewMenuBtn.addEventListener("click", () => this.toggleViewMenu(viewMenu.classList.contains("hidden")));
 		viewMenu.addEventListener("click", (e) => {
-			const item = e.target.closest("[data-filter], [data-sort], [data-view]");
+			const item = e.target.closest("[data-sort]");
 			if (!item) return;
 			this.toggleViewMenu(false);
-			if (item.dataset.filter) this.setLinksFilter(item.dataset.filter);
-			else if (item.dataset.sort) this.setLinksSort(item.dataset.sort);
-			else if (item.dataset.view) this.setLinksView(item.dataset.view);
+			this.setLinksSort(item.dataset.sort);
 		});
 		document.addEventListener("click", (e) => {
 			if (!e.target.closest(".view-menu-wrap")) this.toggleViewMenu(false);
@@ -2940,7 +3086,6 @@ class LinkPocketApp {
 
 		const sameDataset = this.datasetShared(this.linksFilter, filter);
 		this.linksFilter = filter;
-		this.cacheSession({ libraryFilter: this.linksFilter });
 		this.renderLibraryControls();
 		this.renderHome();
 
@@ -2963,6 +3108,15 @@ class LinkPocketApp {
 		if (this.linksLoaded) this.renderLinks(this.links);
 	}
 
+	/** Folders or one flat list — a re-render of the rows already held. */
+	setLinksGrouping(grouping) {
+		if (grouping === this.linksGrouping || !LIBRARY_GROUPINGS.includes(grouping)) return;
+		this.linksGrouping = grouping;
+		this.cacheSession({ libraryGrouping: this.linksGrouping });
+		this.renderLibraryControls();
+		if (this.linksLoaded) this.renderLinks(this.links);
+	}
+
 	/** Display mode — a re-render of the rows already held. */
 	setLinksView(view) {
 		if (view === this.linksView || !LIBRARY_VIEWS.includes(view)) return;
@@ -2973,27 +3127,33 @@ class LinkPocketApp {
 	}
 
 	/**
-	 * Reflect the stored filter, sort and display mode into the options menu,
-	 * and sum them up on its button so the list never looks unexplained.
+	 * Reflect the library state into its toolbar: the "back" row after a
+	 * "See all", the current sort on the menu button, the pressed grouping and
+	 * display mode. "Recent" is a flat timeline: no grouping to pick there.
 	 */
 	renderLibraryControls() {
 		const menu = document.getElementById("viewMenu");
-		const check = (attribute, current) => {
-			let label = "";
-			menu.querySelectorAll(`[${attribute}]`).forEach((item) => {
-				const on = item.getAttribute(attribute) === current;
-				item.setAttribute("aria-checked", String(on));
-				if (on) label = item.querySelector("[data-i18n]").textContent.trim();
-			});
-			return label;
-		};
+		let sortLabel = "";
+		menu.querySelectorAll("[data-sort]").forEach((item) => {
+			const on = item.dataset.sort === this.linksSort;
+			item.setAttribute("aria-checked", String(on));
+			if (on) sortLabel = item.querySelector("[data-i18n]").textContent.trim();
+		});
+		document.getElementById("viewMenuSummary").textContent = sortLabel;
 
-		const filter = check("data-filter", this.linksFilter);
-		const sort = check("data-sort", this.linksSort);
-		const view = check("data-view", this.linksView);
+		const filtered = this.linksFilter !== "all";
+		document.getElementById("libraryBackRow").classList.toggle("hidden", !filtered);
+		document.getElementById("libraryFilterTitle").textContent = filtered ? this.t(this.linksFilter === "favorites" ? "favorites" : "recent") : "";
 
-		document.getElementById("viewMenuSummary").textContent = [filter, sort, view].join(" · ");
-		document.getElementById("viewMenuBtn").classList.toggle("filtered", this.linksFilter !== "all");
+		const grouping = document.getElementById("libraryGrouping");
+		grouping.classList.toggle("hidden", this.linksFilter === "recent");
+		grouping.querySelectorAll("[data-grouping]").forEach((btn) => {
+			btn.setAttribute("aria-pressed", String(btn.dataset.grouping === this.linksGrouping));
+		});
+		document.querySelectorAll(".library-tools [data-view]").forEach((btn) => {
+			btn.setAttribute("aria-pressed", String(btn.dataset.view === this.linksView));
+		});
+		document.querySelector(".library-tools-sep").classList.toggle("hidden", this.linksFilter === "recent");
 	}
 }
 

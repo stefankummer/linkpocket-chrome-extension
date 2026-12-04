@@ -97,15 +97,24 @@ La Bibliothèque est une seule colonne qui défile (`#libraryScroll`) :
    (« Toutes les bibliothèques » les prend toutes). Chacune se dimensionne dans
    les réglages par un dropdown de 0 à 10 ; **0 masque la section** et n'émet
    aucune requête. Les deux listes sont mises en cache (`cachedHomeRecent`,
-   `cachedHomeFavorites`) pour s'afficher avant la réponse du réseau. Elles ne
-   s'affichent qu'avec le filtre **Tous** : filtrée sur Favoris ou Récents, la
-   liste du dessous les montre déjà. « Voir tout » passe la liste sur ce filtre ;
+   `cachedHomeFavorites`) pour s'afficher avant la réponse du réseau. Elles
+   s'effacent après un « Voir tout », qui passe la liste du dessous sur
+   Favoris ou Récents : la barre d'outils gagne alors une ligne **← Retour**
+   (suivie du nom de la liste) qui ramène à la bibliothèque entière. Ce filtre
+   est un détour, pas un réglage : il n'est pas mémorisé, chaque ouverture
+   repart de la bibliothèque complète ;
    chaque section a son mode d'affichage, choisi par les 4 icônes de son
    en-tête et mémorisé (`homeViews`) : Normal, Compact, Liste (texte seul, sans
    favicon) ou Icônes (grille de favicons, titre sur deux lignes, complet au
    survol) ;
-3. la barre de filtres, collée en haut de la colonne au défilement
+3. la barre d'outils, collée en haut de la colonne au défilement
    (`position: sticky`), puis les liens.
+
+Les favoris affichés portent un numéro de 1 à 9 : **les touches 1 à 9 les
+ouvrent**, comme sur la page d'accueil de la web app (`favoriteShortcutTargets()`).
+La recherche a le focus à l'ouverture : tant qu'elle est vide, un chiffre est un
+raccourci ; dès qu'on y a tapé quelque chose, c'est du texte. Ailleurs qu'un
+champ de saisie, les chiffres restent des raccourcis.
 
 L'ancien réglage « Afficher toutes les bibliothèques » (`homeAllLibraries`) est
 supprimé au chargement des réglages : le sélecteur de bibliothèque le remplace.
@@ -137,26 +146,46 @@ Le popup affiche le même avatar que le site : `GET /api/user` renvoie
 sur les initiales. Le chemin relatif est résolu contre l'hôte de l'API, et une
 image injoignable retombe sur l'initiale plutôt que de laisser un rond vide.
 
-## Filtres, tri et affichage de la bibliothèque
+## Barre d'outils de la bibliothèque
 
-Un seul bouton sous le sélecteur de bibliothèque résume le réglage en cours
-(« Tous · Plus récents · Normal », en orange dès qu'un filtre restreint la liste)
-et ouvre un menu à trois sections — côte à côte, puces et tri ne tenaient plus
-dans les 400 px du popup :
+Une ligne, de gauche à droite (1.3.0 — l'ancien menu « Filtrer, trier et
+afficher » ne tenait plus) :
 
-- **Afficher** : Tous, Récents (les 30 derniers, liste à plat) ou Favoris
-  (`?favorite=1`, seul filtre qui relance une requête) ;
-- **Trier par** : Plus récents, A-Z, Z-A, Plus consultés — côté client, à
-  l'intérieur de chaque dossier, sans requête ;
-- **Affichage** : Normal (cartes), Compact (une ligne par lien, petite favicon,
-  domaine après le titre) ou Liste (lignes de texte sans favicon, à plat, sans
-  dossiers, chaque lien une seule fois).
+- **Trier** : un bouton qui affiche l'ordre en cours et ouvre un menu — Plus
+  récents, A-Z, Z-A, Plus consultés. Côté client, à l'intérieur de chaque
+  dossier, sans requête. À l'ouverture (`toggleViewMenu()`), la colonne défile
+  pour amener la barre en haut ; une bibliothèque trop courte pour ça ouvre le
+  menu vers le haut s'il y a plus de place au-dessus. `Échap` ou un clic ailleurs
+  le ferme ;
+- **Dossiers / Tous les liens** : l'arbre des dossiers (par défaut) ou une seule
+  liste à plat, chaque lien une seule fois. Masqué sur Récents, toujours à plat ;
+- **Affichage** : les 4 icônes des favoris et des récents — Normal (cartes),
+  Compact (une ligne, petite favicon, domaine après le titre), Liste (texte seul)
+  et Icônes (grille de favicons ; avec les dossiers, chaque dossier est sa propre
+  grille).
 
-Les trois choix sont persistés (`libraryFilter`, `librarySort`, `libraryView`).
-À l'ouverture du menu (`toggleViewMenu()`), la colonne défile pour amener la
-barre en haut ; une bibliothèque trop courte pour ça ouvre le menu vers le haut
-s'il y a plus de place au-dessus. Sa hauteur reste bornée à la colonne ; `Échap`
-ou un clic ailleurs le ferme.
+Tri, regroupement et affichage sont mémorisés (`librarySort`, `libraryGrouping`,
+`libraryView`). Avant 1.3.0, l'affichage Liste supprimait aussi les dossiers :
+un `libraryView` à `list` sans `libraryGrouping` stocké démarre donc à plat.
+`libraryFilter` n'est plus lu (il est seulement effacé à la déconnexion).
+
+## Favoris depuis l'extension
+
+- **Sur chaque lien** : un marque-page apparaît au survol, à gauche de l'icône
+  d'ouverture (plein = favori). Le clic passe par `POST /links/{id}/favorite`, que
+  l'API a toujours eu. Mise à jour optimiste : toutes les copies du lien (liste,
+  favoris, récents, palette) changent aussitôt et reviennent en arrière si l'API
+  refuse ; un nouveau favori relance ensuite la section Favoris pour prendre sa
+  place dans l'ordre du serveur. Retiré pendant un « Voir tout » des favoris, le
+  lien quitte la liste.
+- **À l'enregistrement** : l'interrupteur « Ajouter aux favoris » du formulaire.
+  Le lien est créé, puis basculé par le même appel — deux requêtes, mais aucune
+  dépendance à une version récente de l'API. Si la seconde échoue, le lien reste
+  enregistré et un message le dit.
+
+Le toggle de l'API exige le droit de modifier le lien (`update`) : sur une
+bibliothèque partagée en lecture seule, il répond 403 et l'état revient en
+arrière (la web app, elle, n'exige que la lecture).
 
 ## Réglages
 

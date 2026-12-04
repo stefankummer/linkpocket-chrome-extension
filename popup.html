@@ -443,6 +443,20 @@
 								</div>
 							</div>
 
+							<!-- Saved straight into the favorites -->
+							<label class="toggle-label form-favorite-toggle">
+								<span class="form-favorite-text">
+									<span class="material-symbols-outlined">bookmark</span>
+									<span data-i18n="addToFavorites">Add to favorites</span>
+								</span>
+								<div class="toggle-track">
+									<input
+										type="checkbox"
+										id="linkFavorite" />
+									<span class="toggle-thumb"></span>
+								</div>
+							</label>
+
 							<!-- AI credit balance (Pro+ only) -->
 							<div
 								id="aiCreditsHint"
@@ -634,129 +648,146 @@
 						</section>
 					</div>
 
-					<!-- Filter, sort order and display mode, folded into one menu:
-					     side by side they no longer fit the 400 px popup -->
+					<!-- Library toolbar, stuck to the top of the column: the way back
+					     from "See all", the sort menu, folders or one flat list, and
+					     the same four display modes as the favorites and recent links -->
 					<div class="library-toolbar">
-						<div class="view-menu-wrap">
+						<div
+							class="library-back-row hidden"
+							id="libraryBackRow">
 							<button
 								type="button"
-								id="viewMenuBtn"
-								class="view-menu-btn"
-								aria-haspopup="menu"
-								aria-expanded="false"
-								aria-controls="viewMenu"
-								data-i18n-title="viewOptions">
-								<span class="material-symbols-outlined view-menu-icon">tune</span>
-								<span
-									class="view-menu-summary"
-									id="viewMenuSummary"></span>
-								<span class="material-symbols-outlined view-menu-caret">expand_more</span>
+								id="libraryBackBtn"
+								class="library-back-btn">
+								<span class="material-symbols-outlined">arrow_back</span>
+								<span data-i18n="back">Back</span>
 							</button>
+							<span
+								class="library-filter-title"
+								id="libraryFilterTitle"></span>
+						</div>
+						<div class="library-tools">
+							<div class="view-menu-wrap">
+								<button
+									type="button"
+									id="viewMenuBtn"
+									class="view-menu-btn"
+									aria-haspopup="menu"
+									aria-expanded="false"
+									aria-controls="viewMenu"
+									data-i18n-title="sortBy">
+									<span class="material-symbols-outlined view-menu-icon">swap_vert</span>
+									<span
+										class="view-menu-summary"
+										id="viewMenuSummary"></span>
+									<span class="material-symbols-outlined view-menu-caret">expand_more</span>
+								</button>
+								<div
+									id="viewMenu"
+									class="view-menu hidden"
+									role="menu">
+									<div
+										class="view-menu-label"
+										data-i18n="sortBy">
+										Sort by
+									</div>
+									<button
+										type="button"
+										class="view-menu-item"
+										role="menuitemradio"
+										data-sort="recent">
+										<span class="material-symbols-outlined view-menu-check">check</span>
+										<span data-i18n="sortNewest">Newest</span>
+									</button>
+									<button
+										type="button"
+										class="view-menu-item"
+										role="menuitemradio"
+										data-sort="alpha">
+										<span class="material-symbols-outlined view-menu-check">check</span>
+										<span data-i18n="sortAZ">A-Z</span>
+									</button>
+									<button
+										type="button"
+										class="view-menu-item"
+										role="menuitemradio"
+										data-sort="alphaDesc">
+										<span class="material-symbols-outlined view-menu-check">check</span>
+										<span data-i18n="sortZA">Z-A</span>
+									</button>
+									<button
+										type="button"
+										class="view-menu-item"
+										role="menuitemradio"
+										data-sort="clicks">
+										<span class="material-symbols-outlined view-menu-check">check</span>
+										<span data-i18n="sortMostVisited">Most visited</span>
+									</button>
+								</div>
+							</div>
+
+							<span class="library-tools-spacer"></span>
+
+							<!-- Folders (default) or every link in one flat list -->
 							<div
-								id="viewMenu"
-								class="view-menu hidden"
-								role="menu">
-								<div
-									class="view-menu-label"
-									data-i18n="filterShow">
-									Show
-								</div>
-								<div
-									class="view-menu-segments"
-									role="group">
-									<button
-										type="button"
-										class="view-menu-segment"
-										role="menuitemradio"
-										data-filter="all">
-										<span data-i18n="filterAll">All</span>
-									</button>
-									<button
-										type="button"
-										class="view-menu-segment"
-										role="menuitemradio"
-										data-filter="recent">
-										<span data-i18n="recent">Recent</span>
-									</button>
-									<button
-										type="button"
-										class="view-menu-segment"
-										role="menuitemradio"
-										data-filter="favorites">
-										<span data-i18n="favorites">Favorites</span>
-									</button>
-								</div>
+								class="home-views"
+								id="libraryGrouping"
+								role="group">
+								<button
+									type="button"
+									class="home-view-btn"
+									data-grouping="folders"
+									aria-pressed="true"
+									data-i18n-title="groupFolders">
+									<span class="material-symbols-outlined">folder</span>
+								</button>
+								<button
+									type="button"
+									class="home-view-btn"
+									data-grouping="flat"
+									aria-pressed="false"
+									data-i18n-title="groupFlat">
+									<span class="material-symbols-outlined">link</span>
+								</button>
+							</div>
 
-								<div class="user-dropdown-divider"></div>
-								<div
-									class="view-menu-label"
-									data-i18n="sortBy">
-									Sort by
-								</div>
-								<button
-									type="button"
-									class="view-menu-item"
-									role="menuitemradio"
-									data-sort="recent">
-									<span class="material-symbols-outlined view-menu-check">check</span>
-									<span data-i18n="sortNewest">Newest</span>
-								</button>
-								<button
-									type="button"
-									class="view-menu-item"
-									role="menuitemradio"
-									data-sort="alpha">
-									<span class="material-symbols-outlined view-menu-check">check</span>
-									<span data-i18n="sortAZ">A-Z</span>
-								</button>
-								<button
-									type="button"
-									class="view-menu-item"
-									role="menuitemradio"
-									data-sort="alphaDesc">
-									<span class="material-symbols-outlined view-menu-check">check</span>
-									<span data-i18n="sortZA">Z-A</span>
-								</button>
-								<button
-									type="button"
-									class="view-menu-item"
-									role="menuitemradio"
-									data-sort="clicks">
-									<span class="material-symbols-outlined view-menu-check">check</span>
-									<span data-i18n="sortMostVisited">Most visited</span>
-								</button>
+							<span class="library-tools-sep"></span>
 
-								<div class="user-dropdown-divider"></div>
-								<div
-									class="view-menu-label"
-									data-i18n="displayMode">
-									Display
-								</div>
-								<div
-									class="view-menu-segments"
-									role="group">
-									<button
-										type="button"
-										class="view-menu-segment"
-										role="menuitemradio"
-										data-view="normal">
-										<span data-i18n="viewNormal">Normal</span>
-									</button>
-									<button
-										type="button"
-										class="view-menu-segment"
-										role="menuitemradio"
-										data-view="compact">
-										<span data-i18n="viewCompact">Compact</span>
-									</button>
-									<button
-										type="button"
-										class="view-menu-segment"
-										role="menuitemradio"
-										data-view="list">
-										<span data-i18n="viewList">List</span>
-									</button>
-								</div>
+							<div
+								class="home-views"
+								role="group">
+								<button
+									type="button"
+									class="home-view-btn"
+									data-view="normal"
+									aria-pressed="false"
+									data-i18n-title="viewNormal">
+									<span class="material-symbols-outlined">view_agenda</span>
+								</button>
+								<button
+									type="button"
+									class="home-view-btn"
+									data-view="compact"
+									aria-pressed="false"
+									data-i18n-title="viewCompact">
+									<span class="material-symbols-outlined">view_headline</span>
+								</button>
+								<button
+									type="button"
+									class="home-view-btn"
+									data-view="list"
+									aria-pressed="false"
+									data-i18n-title="viewList">
+									<span class="material-symbols-outlined">list</span>
+								</button>
+								<button
+									type="button"
+									class="home-view-btn"
+									data-view="icons"
+									aria-pressed="false"
+									data-i18n-title="viewIcons">
+									<span class="material-symbols-outlined">apps</span>
+								</button>
 							</div>
 						</div>
 					</div>

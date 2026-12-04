@@ -994,18 +994,77 @@ textarea {
    LIBRARY PANEL
    ========================================================= */
 
-/* Filter, sort order and display mode — one button, one menu */
+/* Library toolbar: "back" row after "See all", then sort, grouping and display */
 .library-toolbar {
     position: sticky;
     top: 0;
     z-index: 5;
     display: flex;
-    align-items: center;
+    flex-direction: column;
+    gap: 6px;
     padding: 8px 12px;
     background: var(--carbon);
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
 }
+
+.library-back-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.library-back-row.hidden { display: none; }
+
+.library-back-btn {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px 2px 4px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--volt);
+    background: var(--volt-bg);
+    border: none;
+    border-radius: 20px;
+    cursor: pointer;
+    transition: opacity var(--transition);
+}
+
+.library-back-btn:hover { opacity: 0.8; }
+.library-back-btn .material-symbols-outlined { font-size: 16px; }
+
+.library-filter-title {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.library-tools {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.library-tools-spacer { flex: 1; }
+
+.library-tools-sep {
+    width: 1px;
+    height: 16px;
+    background: var(--border);
+    flex-shrink: 0;
+}
+
+.library-tools .home-views { flex-shrink: 0; }
+.library-tools .home-views.hidden { display: none; }
 
 /* The menu opens upwards when the toolbar sits low and space is short below */
 .view-menu.up {
@@ -1044,13 +1103,6 @@ textarea {
     border-color: var(--border-hover);
 }
 
-/* Something other than "all links" is filtered out: say so in the accent */
-.view-menu-btn.filtered {
-    background: var(--volt-bg);
-    color: var(--volt);
-    border-color: rgba(255,110,64,0.2);
-}
-
 .view-menu-icon,
 .view-menu-caret { font-size: 16px; }
 
@@ -1068,7 +1120,7 @@ textarea {
     position: absolute;
     top: calc(100% + 6px);
     left: 0;
-    width: 250px;
+    width: 200px;
     overflow-y: auto;
     padding: 4px 0;
     background: var(--carbon-light);
@@ -1116,43 +1168,6 @@ textarea {
 }
 
 .view-menu-item[aria-checked="true"] { color: var(--volt); font-weight: 600; }
-
-/* Three short choices side by side: filter and display mode */
-.view-menu-segments {
-    display: flex;
-    gap: 2px;
-    margin: 4px 10px 6px;
-    padding: 2px;
-    background: var(--carbon);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-}
-
-.view-menu-segment {
-    flex: 1 1 0;
-    min-width: 0;
-    padding: 4px 4px;
-    font-family: inherit;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-muted);
-    background: none;
-    border: none;
-    border-radius: 6px;
-    cursor: pointer;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    transition: all var(--transition);
-}
-
-.view-menu-segment:hover,
-.view-menu-segment:focus-visible { color: var(--text); outline: none; }
-
-.view-menu-segment[aria-checked="true"] {
-    background: var(--volt-bg);
-    color: var(--volt);
-}
 
 .view-menu-item[aria-checked="true"] .view-menu-check { visibility: visible; }
 
@@ -2255,6 +2270,100 @@ kbd {
 
 .view-icons .link-meta,
 .view-icons .link-card-open { display: none; }
+
+/* Library in icons mode, grouped by folder: the list stays a column of
+   folders, each folder body is the grid (sub-folders span a whole row) */
+.links-list.view-icons.grouped {
+    display: block;
+    padding: 6px 0;
+}
+
+.view-icons .folder-body:not(.hidden) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+    gap: 2px;
+    padding: 2px 6px;
+}
+
+.view-icons .folder-body > .folder-group,
+.links-list.view-icons > :is(.links-empty, .links-skeleton) { grid-column: 1 / -1; }
+
+/* =========================================================
+   FAVORITES — toggle on each link, keyboard shortcuts 1–9
+   ========================================================= */
+.link-fav-toggle {
+    position: absolute;
+    right: 32px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-xs);
+    color: var(--text-muted);
+    opacity: 0;
+    transition: opacity var(--transition), color var(--transition), background var(--transition);
+}
+
+.link-fav-toggle .material-symbols-outlined { font-size: 17px; }
+.link-card:hover .link-fav-toggle,
+.link-fav-toggle:focus-visible { opacity: 1; outline: none; }
+.link-card:hover .link-fav-toggle { background: var(--carbon-light); }
+.link-fav-toggle:hover { color: var(--volt); background: var(--carbon-lighter); }
+.link-fav-toggle.is-on { color: var(--volt); }
+.link-fav-toggle.is-on .material-symbols-outlined { font-variation-settings: 'FILL' 1; }
+
+/* Icons mode: the toggle sits in the tile's corner */
+.view-icons .link-fav-toggle {
+    top: 4px;
+    right: 4px;
+    transform: none;
+}
+
+/* Shortcut badge: the first nine favorites open with the keys 1–9 */
+.link-shortcut {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    flex: none; /* the global kbd rule stretches it (flex: 1) */
+    font-family: inherit;
+    font-size: 9.5px;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--text-muted);
+    background: var(--carbon);
+    border: 1px solid var(--border);
+    border-radius: 50%;
+}
+
+.link-card:hover .link-shortcut { color: var(--volt); border-color: var(--volt); }
+
+.view-icons .link-shortcut {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+}
+
+/* Save form: straight into the favorites */
+.form-favorite-toggle {
+    padding: 2px 2px 4px;
+}
+
+.form-favorite-text {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.form-favorite-text .material-symbols-outlined { font-size: 17px; }
 
 
 /* Avatar picture — replaces the initials when the account has one */

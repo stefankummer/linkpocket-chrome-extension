@@ -158,6 +158,8 @@ const DEFAULT_SETTINGS = {
 	quickSaveFolderId: null,
 	// What the toolbar icon opens: "popup" or "panel" (side panel / sidebar).
 	openMode: "popup",
+	// Close the side panel once Enter opens a search result (the popup always closes).
+	closeAfterSearch: true,
 };
 
 /**
@@ -193,6 +195,23 @@ function openSidePanel(windowId) {
 		return Promise.reject(err);
 	}
 	return Promise.reject(new Error("Side panel not supported"));
+}
+
+/**
+ * Close the side panel this page runs in. Chromium 141+ closes it through the
+ * API, older builds honour window.close(). Firefox only accepts
+ * sidebarAction.close() inside a user gesture: call it before any await.
+ */
+function closeSidePanel(windowId) {
+	if (firefoxSidebar?.close) {
+		firefoxSidebar.close().catch(() => {});
+		return;
+	}
+	if (chrome.sidePanel?.close && windowId != null) {
+		chrome.sidePanel.close({ windowId }).catch(() => window.close());
+		return;
+	}
+	window.close();
 }
 
 /** Select values are strings; numeric ids go back to the API as numbers. */
@@ -496,6 +515,7 @@ class LinkPocketApp {
 		document.getElementById("recentCountSelect").value = String(this.settings.recentCount);
 		document.getElementById("favoritesCountSelect").value = String(this.settings.favoritesCount);
 		document.getElementById("openModeSelect").value = this.settings.openMode === "panel" ? "panel" : "popup";
+		document.getElementById("closeAfterSearchSetting").checked = this.settings.closeAfterSearch !== false;
 		// Firefox for Android and older Chromium builds have no side panel
 		document.getElementById("openModeSection").classList.toggle("hidden", !sidePanelSupported());
 		this.closePalette();
@@ -527,6 +547,7 @@ class LinkPocketApp {
 		const switchToPanel = openMode === "panel" && this.settings.openMode !== "panel" && !IS_SIDE_PANEL;
 		const panelOpening = switchToPanel ? openSidePanel(this.windowId).then(() => true, () => false) : null;
 		this.settings.openMode = openMode;
+		this.settings.closeAfterSearch = document.getElementById("closeAfterSearchSetting").checked;
 
 		this.settings.language = document.getElementById("languageSelect").value;
 		this.settings.theme = document.getElementById("themeSelect").value;
@@ -1369,8 +1390,9 @@ class LinkPocketApp {
 	 * Honour the "open in a new tab" preference. The popup cannot simply let the
 	 * anchor navigate: with target="_self" the page would load inside the popup
 	 * itself, so the current tab is driven through the tabs API either way.
+	 * `closePanel` also closes the side panel (search result opened with Enter).
 	 */
-	openLink(url, linkId = null) {
+	openLink(url, linkId = null, { closePanel = false } = {}) {
 		const href = this.safeHref(url);
 		if (!href) return;
 
@@ -1378,8 +1400,9 @@ class LinkPocketApp {
 		if (this.settings.openInNewTab === false) chrome.tabs.update({ url: href });
 		else chrome.tabs.create({ url: href });
 
-		// The side panel stays beside the page; only the popup is done here
+		// The side panel stays beside the page unless asked; the popup is done here
 		if (!IS_SIDE_PANEL) window.close();
+		else if (closePanel) closeSidePanel(this.windowId);
 	}
 
 	/**
@@ -2310,9 +2333,10 @@ class LinkPocketApp {
 		document.querySelector(".palette-item.active")?.scrollIntoView({ block: "nearest" });
 	}
 
-	openPaletteSelection() {
+	/** `byEnter`: the "close after a search" setting only follows the keyboard. */
+	openPaletteSelection({ byEnter = false } = {}) {
 		const link = this.paletteResults[this.paletteIndex];
-		this.openLink(link?.url, link?.id);
+		this.openLink(link?.url, link?.id, { closePanel: byEnter && this.settings.closeAfterSearch !== false });
 	}
 
 	// ─── Save form ────────────────────────────────────────────────────────────
@@ -2964,7 +2988,7 @@ class LinkPocketApp {
 				e.preventDefault();
 				clearTimeout(debounce);
 				if (this.paletteOpen && this.paletteIndex >= 0) {
-					this.openPaletteSelection();
+					this.openPaletteSelection({ byEnter: true });
 				} else if (searchInput.value.trim()) {
 					this.runPaletteSearch(searchInput.value.trim());
 				}

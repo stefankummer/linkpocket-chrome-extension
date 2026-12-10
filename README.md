@@ -148,7 +148,7 @@ image injoignable retombe sur l'initiale plutôt que de laisser un rond vide.
 
 ## Barre d'outils de la bibliothèque
 
-Une ligne, de gauche à droite (1.3.0 — l'ancien menu « Filtrer, trier et
+Une ligne, de gauche à droite (1.2.1 — l'ancien menu « Filtrer, trier et
 afficher » ne tenait plus) :
 
 - **Trier** : un bouton qui affiche l'ordre en cours et ouvre un menu — Plus
@@ -165,7 +165,7 @@ afficher » ne tenait plus) :
   grille).
 
 Tri, regroupement et affichage sont mémorisés (`librarySort`, `libraryGrouping`,
-`libraryView`). Avant 1.3.0, l'affichage Liste supprimait aussi les dossiers :
+`libraryView`). Avant 1.2.1, l'affichage Liste supprimait aussi les dossiers :
 un `libraryView` à `list` sans `libraryGrouping` stocké démarre donc à plat.
 `libraryFilter` n'est plus lu (il est seulement effacé à la déconnexion).
 

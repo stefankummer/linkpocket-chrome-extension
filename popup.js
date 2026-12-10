@@ -715,7 +715,7 @@ class LinkPocketApp {
 				if (["recent", "alpha", "alphaDesc", "clicks"].includes(data.librarySort)) this.linksSort = data.librarySort;
 				if (LIBRARY_VIEWS.includes(data.libraryView)) this.linksView = data.libraryView;
 				if (LIBRARY_GROUPINGS.includes(data.libraryGrouping)) this.linksGrouping = data.libraryGrouping;
-				// Before 1.3.0 the "list" view also meant "no folders": keep that
+				// Before 1.2.1 the "list" view also meant "no folders": keep that
 				// look for whoever had picked it, until they choose a grouping.
 				else if (data.libraryView === "list") this.linksGrouping = "flat";
 				this.allLibraries = data.libraryAllPortfolios === true;

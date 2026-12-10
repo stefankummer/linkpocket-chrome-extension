@@ -288,14 +288,17 @@ s'ouvre en surcouche avec les 8 meilleurs résultats (`/api/links?search=`), le 
 recherché surligné :
 
 - `↑` / `↓` déplacent la sélection (elle boucle) ;
-- `↵` ouvre le lien sélectionné dans un nouvel onglet et ferme le popup ;
+- `↵` ouvre le lien sélectionné dans un nouvel onglet et ferme le popup ; dans le
+  panneau latéral, qui peut rester ouvert, la palette se referme (un clic aussi) ;
 - `Échap` ferme la palette, une seconde fois vide le champ ;
 - survoler une ligne déplace aussi la sélection clavier, pour que `↵` ouvre
   toujours ce qui est sous le curseur.
 
 Les réponses hors délai sont ignorées via un compteur de requête, donc une réponse
-lente ne peut pas écraser les résultats d'une frappe plus récente. La Bibliothèque
-n'est plus pilotée par ce champ : elle garde son propre menu de filtres.
+lente ne peut pas écraser les résultats d'une frappe plus récente. Fermer la palette
+avance ce compteur et annule la recherche en attente : rien ne la rouvre ensuite.
+La Bibliothèque n'est plus pilotée par ce champ : elle garde son propre menu de
+filtres.
 
 ## Piège CSS
 

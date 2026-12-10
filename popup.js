@@ -297,6 +297,7 @@ class LinkPocketApp {
 		this.paletteIndex = -1;
 		this.paletteQuery = "";
 		this.paletteRequestId = 0;
+		this.paletteDebounce = null;
 
 		// Active tab — the library is the start screen
 		this.activeTab = "library";
@@ -2233,12 +2234,21 @@ class LinkPocketApp {
 		document.getElementById("globalSearchInput").setAttribute("aria-expanded", "true");
 	}
 
+	/** Closing also drops the search still waiting or in flight, so nothing reopens it. */
 	closePalette() {
+		clearTimeout(this.paletteDebounce);
+		this.paletteRequestId++;
 		this.paletteOpen = false;
 		this.paletteResults = [];
 		this.paletteIndex = -1;
 		document.getElementById("commandPalette").classList.add("hidden");
 		document.getElementById("globalSearchInput").setAttribute("aria-expanded", "false");
+	}
+
+	/** Typing waits for a short pause before searching. */
+	queuePaletteSearch(query) {
+		clearTimeout(this.paletteDebounce);
+		this.paletteDebounce = setTimeout(() => this.runPaletteSearch(query), 250);
 	}
 
 	/**
@@ -2336,7 +2346,11 @@ class LinkPocketApp {
 	/** `byEnter`: the "close after a search" setting only follows the keyboard. */
 	openPaletteSelection({ byEnter = false } = {}) {
 		const link = this.paletteResults[this.paletteIndex];
-		this.openLink(link?.url, link?.id, { closePanel: byEnter && this.settings.closeAfterSearch !== false });
+		if (!link) return;
+		// The choice is made: the result list goes away, also in the side panel
+		// that stays open beside the page.
+		this.closePalette();
+		this.openLink(link.url, link.id, { closePanel: byEnter && this.settings.closeAfterSearch !== false });
 	}
 
 	// ─── Save form ────────────────────────────────────────────────────────────
@@ -2960,18 +2974,16 @@ class LinkPocketApp {
 		const searchInput = document.getElementById("globalSearchInput");
 		const clearBtn = document.getElementById("globalSearchClear");
 		const palette = document.getElementById("commandPalette");
-		let debounce;
 
 		searchInput.addEventListener("input", () => {
 			const val = searchInput.value.trim();
 			clearBtn.classList.toggle("hidden", !val);
-			clearTimeout(debounce);
 
 			if (!val) {
 				this.closePalette();
 				return;
 			}
-			debounce = setTimeout(() => this.runPaletteSearch(val), 250);
+			this.queuePaletteSearch(val);
 		});
 
 		searchInput.addEventListener("keydown", (e) => {
@@ -2986,7 +2998,7 @@ class LinkPocketApp {
 
 			if (e.key === "Enter") {
 				e.preventDefault();
-				clearTimeout(debounce);
+				clearTimeout(this.paletteDebounce);
 				if (this.paletteOpen && this.paletteIndex >= 0) {
 					this.openPaletteSelection({ byEnter: true });
 				} else if (searchInput.value.trim()) {
@@ -3025,7 +3037,6 @@ class LinkPocketApp {
 		});
 
 		clearBtn.addEventListener("click", () => {
-			clearTimeout(debounce);
 			searchInput.value = "";
 			clearBtn.classList.add("hidden");
 			this.closePalette();

@@ -797,7 +797,8 @@ class LinkPocketApp {
 
 		let response;
 		try {
-			const headers = { "Content-Type": "application/json", Accept: "application/json" };
+			// The API answers (AI output, error messages) in the extension's language
+			const headers = { "Content-Type": "application/json", Accept: "application/json", "Accept-Language": this.currentLang };
 			if (options.auth !== false && this.apiKey) {
 				headers.Authorization = `Bearer ${this.apiKey}`;
 			}

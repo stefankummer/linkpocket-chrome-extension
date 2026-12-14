@@ -21,5 +21,5 @@ When a new extension repo is created (Safari, Opera…), copy this file into it 
 
 ## Context
 
-- The full project rules (language: answer Stefan in French, code and comments in English; branches; tests) are in the app repo: `../CLAUDE.md` and `../PROJECT.md` (§10 = extensions, API contract the server must preserve).
+- The full project rules (language: answer the user in French, code and comments in English; branches; tests) are in the app repo: `../CLAUDE.md` and `../PROJECT.md` (§10 = extensions, API contract the server must preserve).
 - Store listings and packaging: `../CHROME-STORE.md`, `../EDGE-STORE.md`, `../FIREFOX-STORE.md`. This file and `README.md` are excluded from the store package.

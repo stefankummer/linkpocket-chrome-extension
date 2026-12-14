@@ -92,8 +92,9 @@ La Bibliothèque est une seule colonne qui défile (`#libraryScroll`) :
 1. le bouton **Ajouter le site actuel**, qui remplit le formulaire avec l'onglet
    courant et bascule sur Ajouter. Il est désactivé sur les pages non
    enregistrables (tout ce qui n'est pas `http(s)`) ;
-2. **Favoris** puis **Récents** (derniers liens enregistrés), alimentés par
-   `/api/links` et limités à la bibliothèque choisie dans le sélecteur
+2. les **badges de bibliothèque** (voir Bibliothèques multiples) ;
+3. **Favoris** puis **Récents** (derniers liens enregistrés), alimentés par
+   `/api/links` et limités à la bibliothèque choisie dans les badges
    (« Toutes les bibliothèques » les prend toutes). Chacune se dimensionne dans
    les réglages par un dropdown de 0 à 10 ; **0 masque la section** et n'émet
    aucune requête. Les deux listes sont mises en cache (`cachedHomeRecent`,
@@ -107,7 +108,7 @@ La Bibliothèque est une seule colonne qui défile (`#libraryScroll`) :
    en-tête et mémorisé (`homeViews`) : Normal, Compact, Liste (texte seul, sans
    favicon) ou Icônes (grille de favicons, titre sur deux lignes, complet au
    survol) ;
-3. la barre d'outils, collée en haut de la colonne au défilement
+4. la barre d'outils, collée en haut de la colonne au défilement
    (`position: sticky`), puis les liens.
 
 Les favoris affichés portent un numéro de 1 à 9 : **les touches 1 à 9 les
@@ -117,26 +118,46 @@ raccourci ; dès qu'on y a tapé quelque chose, c'est du texte. Ailleurs qu'un
 champ de saisie, les chiffres restent des raccourcis.
 
 L'ancien réglage « Afficher toutes les bibliothèques » (`homeAllLibraries`) est
-supprimé au chargement des réglages : le sélecteur de bibliothèque le remplace.
+supprimé au chargement des réglages : le filtre de bibliothèque le remplace.
 
 ## Bibliothèques multiples
 
-Un sélecteur apparaît sous la recherche **dès qu'il y a plus d'une bibliothèque**,
-affiché sur la Bibliothèque (l'onglet Ajouter garde le sien dans
-le formulaire ; les deux passent par `selectPortfolio()`, donc ils ne peuvent pas
-diverger). La bibliothèque courante est persistée dans `chrome.storage.local`
-(`selectedPortfolioId`) et rouverte au lancement suivant. Avec une seule
-bibliothèque, aucun `portfolio_id` n'est envoyé — ce qui laisse remonter les liens
-enregistrés avant l'existence des bibliothèques.
+Le filtre de bibliothèque est une rangée de **badges sous « Ajouter le site
+actuel »** (`#libraryChips`, `renderLibraryChips()`), affichée **dès qu'il y a
+plus d'une bibliothèque** à montrer. Choisir une de ses propres bibliothèques
+passe par `selectPortfolio()`, comme le sélecteur du formulaire de l'onglet
+Ajouter : les deux ne peuvent pas diverger. La bibliothèque courante est
+persistée dans `chrome.storage.local` (`selectedPortfolioId`) et rouverte au
+lancement suivant. Avec une seule bibliothèque à soi, aucun `portfolio_id` n'est
+envoyé — ce qui laisse remonter les liens enregistrés avant l'existence des
+bibliothèques.
 
-Le sélecteur commence par **Toutes les bibliothèques** (`ALL_LIBRARIES`,
-persisté dans `libraryAllPortfolios`) : les favoris, les récents et la Bibliothèque
-n'envoient plus de `portfolio_id` (`scoped()`), et la Bibliothèque groupe les liens par
+Le premier badge est **Toutes les bibliothèques** (`ALL_LIBRARIES`, persisté dans
+`libraryAllPortfolios`) : les favoris, les récents et la Bibliothèque n'envoient
+plus de `portfolio_id` (`scoped()`), et la Bibliothèque groupe les liens par
 bibliothèque, chacune avec son arbre de dossiers (un `GET /categories` par
 bibliothèque, `fetchAllLibraryFolders()` — l'API ne renvoie les dossiers que
 d'une bibliothèque à la fois). `selectedPortfolioId` reste la bibliothèque de
 destination du formulaire : y choisir une autre bibliothèque (`keepAll`) ne quitte
 pas « Toutes les bibliothèques ».
+
+### Bibliothèques partagées
+
+Le réglage **Afficher les bibliothèques partagées avec moi**
+(`showSharedLibraries`, activé par défaut) ajoute les bibliothèques qu'une équipe
+partage avec l'utilisateur : `GET /portfolios?include_shared=1` les renvoie
+marquées `shared`, avec le `role` et `owner_name` (infobulle « Partagée par… » du
+badge, icône `folder_shared`). Elles servent de **filtre seulement**, jamais de
+destination d'enregistrement (`sharedPortfolios`, à part de `portfolios`) :
+- un badge partagé pose `sharedViewId` (persisté dans `librarySharedView`) ;
+  `scoped()` envoie alors son `portfolio_id`, et ses dossiers viennent de
+  `fetchLibraryFolders()` ;
+- « Toutes les bibliothèques » et la recherche envoient `include_shared=1` ;
+- une bibliothèque en lecture seule n'a pas de bouton favori (`canFavorite()` :
+  l'API répond 403).
+
+Une bibliothèque partagée qui disparaît (partage retiré, réglage désactivé) cesse
+d'être le filtre au `fetchPortfolios()` suivant.
 
 ## Avatar
 

@@ -2017,50 +2017,49 @@ kbd {
 /* =========================================================
    LIBRARY SWITCHER
    ========================================================= */
-.portfolio-bar {
+/* Library filter — badges under "Add current site" */
+.library-chips {
     display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.library-chips.hidden { display: none; }
+
+.library-chip {
+    display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 7px 12px;
-    background: var(--carbon-light);
-    border-bottom: 1px solid var(--border);
-    flex-shrink: 0;
-    position: relative;
-}
-
-.portfolio-bar.hidden { display: none; }
-
-.portfolio-bar-icon {
-    font-size: 17px;
-    color: var(--volt);
-    flex-shrink: 0;
-}
-
-.portfolio-bar select {
-    flex: 1;
-    min-width: 0;
-    background: transparent;
-    border: none;
-    outline: none;
+    gap: 4px;
+    max-width: 100%;
+    padding: 4px 10px;
+    background: var(--carbon-lighter);
+    border: 1px solid var(--border);
+    border-radius: 20px;
     font-family: inherit;
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 600;
-    color: var(--text);
-    cursor: pointer;
-    appearance: none;
-    -webkit-appearance: none;
-}
-
-.portfolio-bar select option {
-    background: var(--carbon-light);
-    color: var(--text);
-    font-weight: 400;
-}
-
-.portfolio-bar .picker-arrow {
-    font-size: 18px;
     color: var(--text-muted);
-    pointer-events: none;
+    cursor: pointer;
+    transition: border-color var(--transition), color var(--transition), background var(--transition);
+}
+
+.library-chip:hover {
+    border-color: var(--border-hover);
+    color: var(--text);
+}
+
+.library-chip.is-active {
+    background: var(--volt-bg);
+    border-color: var(--volt-dim);
+    color: var(--volt);
+}
+
+.library-chip .material-symbols-outlined { font-size: 14px; }
+
+.library-chip-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 /* =========================================================

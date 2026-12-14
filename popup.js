@@ -150,6 +150,7 @@ const DEFAULT_SETTINGS = {
 	language: null,
 	theme: "dark",
 	openInNewTab: true,
+	showSharedLibraries: true,
 	recentCount: DEFAULT_HOME_SECTION_SIZE,
 	favoritesCount: DEFAULT_HOME_SECTION_SIZE,
 	contextMenuEnabled: true,
@@ -265,8 +266,15 @@ class LinkPocketApp {
 		// filtering by library, while selectedPortfolioId stays the library the
 		// save form and new folders use.
 		this.allLibraries = false;
-		// Folder trees of every library, keyed by library id — "all libraries" only
+		// Folder trees of every library, keyed by library id — "all libraries"
+		// and shared libraries
 		this.libraryFolders = new Map();
+		// Libraries shared with the user (team), listed only when the setting
+		// allows it. One of them can be the library filter, never a save
+		// destination: `sharedViewId` then scopes the lists instead of
+		// selectedPortfolioId.
+		this.sharedPortfolios = [];
+		this.sharedViewId = null;
 
 		// Home state
 		this.homeRecent = [];
@@ -434,7 +442,7 @@ class LinkPocketApp {
 		});
 		// Text written from JS out of the translated nodes above
 		this.renderLibraryControls();
-		this.renderPortfolioBar();
+		this.renderLibraryChips();
 	}
 
 	// ─── Theme ────────────────────────────────────────────────────────────────
@@ -492,6 +500,7 @@ class LinkPocketApp {
 		document.getElementById("languageSelect").value = this.settings.language || this.currentLang;
 		document.getElementById("themeSelect").value = this.settings.theme || "dark";
 		document.getElementById("openInNewTabSetting").checked = this.settings.openInNewTab !== false;
+		document.getElementById("showSharedLibrariesSetting").checked = this.settings.showSharedLibraries !== false;
 		document.getElementById("contextMenuSetting").checked = this.settings.contextMenuEnabled !== false;
 		document.getElementById("recentCountSelect").value = String(this.settings.recentCount);
 		document.getElementById("favoritesCountSelect").value = String(this.settings.favoritesCount);
@@ -533,6 +542,7 @@ class LinkPocketApp {
 		this.settings.language = document.getElementById("languageSelect").value;
 		this.settings.theme = document.getElementById("themeSelect").value;
 		this.settings.openInNewTab = document.getElementById("openInNewTabSetting").checked;
+		this.settings.showSharedLibraries = document.getElementById("showSharedLibrariesSetting").checked;
 		this.settings.contextMenuEnabled = document.getElementById("contextMenuSetting").checked;
 		this.settings.recentCount = this.normalizeSectionSize(document.getElementById("recentCountSelect").value);
 		this.settings.favoritesCount = this.normalizeSectionSize(document.getElementById("favoritesCountSelect").value);
@@ -556,6 +566,9 @@ class LinkPocketApp {
 			this.homeLoaded = false;
 			await this.loadHome();
 		}
+
+		// Shared libraries come and go with their setting: badges, then lists
+		if (changedId === "showSharedLibrariesSetting") await this.applySharedLibrariesSetting();
 
 		this.showToast(this.t("settingsSaved") || "Settings saved");
 
@@ -675,7 +688,7 @@ class LinkPocketApp {
 	 */
 	async loadSession() {
 		return new Promise((resolve) => {
-			const keys = ["apiKey", "cachedUser", "cachedFolders", "cachedTags", "cachedPortfolios", "selectedPortfolioId", "cachedHomeRecent", "cachedHomeFavorites", "collapsedFolders", "librarySort", "libraryView", "libraryGrouping", "libraryAllPortfolios", "homeViews"];
+			const keys = ["apiKey", "cachedUser", "cachedFolders", "cachedTags", "cachedPortfolios", "selectedPortfolioId", "cachedHomeRecent", "cachedHomeFavorites", "collapsedFolders", "librarySort", "libraryView", "libraryGrouping", "libraryAllPortfolios", "homeViews", "cachedSharedPortfolios", "librarySharedView"];
 			chrome.storage.local.get(keys, (data) => {
 				this.apiKey = data.apiKey || null;
 				this.user = data.cachedUser || null;
@@ -698,6 +711,8 @@ class LinkPocketApp {
 				// look for whoever had picked it, until they choose a grouping.
 				else if (data.libraryView === "list") this.linksGrouping = "flat";
 				this.allLibraries = data.libraryAllPortfolios === true;
+				this.sharedPortfolios = data.cachedSharedPortfolios || [];
+				this.sharedViewId = data.librarySharedView || null;
 				for (const section of Object.keys(this.homeViews)) {
 					if (HOME_VIEWS.includes(data.homeViews?.[section])) this.homeViews[section] = data.homeViews[section];
 				}
@@ -722,7 +737,7 @@ class LinkPocketApp {
 		this.apiKey = null;
 		this.user = null;
 		return new Promise((resolve) => {
-			chrome.storage.local.remove(["apiKey", "cachedUser", "cachedFolders", "cachedTags", "cachedPortfolios", "selectedPortfolioId", "cachedHomeRecent", "cachedHomeFavorites", "collapsedFolders", "libraryFilter", "librarySort", "libraryView", "libraryGrouping", "libraryAllPortfolios", "homeViews"], resolve);
+			chrome.storage.local.remove(["apiKey", "cachedUser", "cachedFolders", "cachedTags", "cachedPortfolios", "selectedPortfolioId", "cachedHomeRecent", "cachedHomeFavorites", "collapsedFolders", "libraryFilter", "librarySort", "libraryView", "libraryGrouping", "libraryAllPortfolios", "homeViews", "cachedSharedPortfolios", "librarySharedView"], resolve);
 		});
 	}
 
@@ -746,6 +761,8 @@ class LinkPocketApp {
 					this.linksLoaded = false;
 					this.allLibraries = false;
 					this.libraryFolders = new Map();
+					this.sharedPortfolios = [];
+					this.sharedViewId = null;
 					this.homeViews = { favorites: HOME_VIEWS[0], recent: HOME_VIEWS[0] };
 					this.homeRecent = [];
 					this.homeFavorites = [];
@@ -893,16 +910,27 @@ class LinkPocketApp {
 	 * the API does not expose portfolios yet — the picker then stays hidden).
 	 */
 	async fetchPortfolios() {
+		const withShared = this.settings.showSharedLibraries !== false;
 		try {
-			const res = await this.apiRequest("/portfolios");
-			this.portfolios = res?.data || res || [];
-			this.cacheSession({ cachedPortfolios: this.portfolios });
+			const res = await this.apiRequest(withShared ? "/portfolios?include_shared=1" : "/portfolios");
+			const all = res?.data || res || [];
+			// The save destinations stay the user's own libraries; an older API
+			// ignores include_shared and flags nothing, so everything is owned.
+			this.portfolios = all.filter((p) => !p.shared);
+			this.sharedPortfolios = all.filter((p) => p.shared);
+			this.cacheSession({ cachedPortfolios: this.portfolios, cachedSharedPortfolios: this.sharedPortfolios });
 		} catch {
 			/* keep cached portfolios */
 		}
+		if (!withShared) this.sharedPortfolios = [];
+		// A shared library that is gone (unshared, setting off) stops filtering
+		if (this.sharedViewId && !this.sharedPortfolios.some((p) => p.id == this.sharedViewId)) {
+			this.sharedViewId = null;
+			this.cacheSession({ librarySharedView: null });
+		}
 		this.reconcileSelectedPortfolio();
 		this.renderPortfolioSelect();
-		this.renderPortfolioBar();
+		this.renderLibraryChips();
 	}
 
 	/** Keep the persisted selection valid: fall back to the default portfolio. */
@@ -1576,7 +1604,7 @@ class LinkPocketApp {
 		});
 
 		// The save tab has its own library picker in the form
-		this.renderPortfolioBar();
+		this.renderLibraryChips();
 
 		if (tab === "library") {
 			// Favorites and recent links head the library
@@ -1686,7 +1714,8 @@ class LinkPocketApp {
 	 * links saved before portfolios existed.
 	 */
 	scoped(params = {}) {
-		if (this.showingAllLibraries()) return params;
+		if (this.showingAllLibraries()) return this.sharedPortfolios.length ? { ...params, include_shared: 1 } : params;
+		if (this.sharedViewId) return { ...params, portfolio_id: this.sharedViewId };
 		if (this.portfolios.length > 1 && this.selectedPortfolioId) {
 			return { ...params, portfolio_id: this.selectedPortfolioId };
 		}
@@ -1695,22 +1724,43 @@ class LinkPocketApp {
 
 	/** "All libraries" is only a choice when there are several to merge. */
 	showingAllLibraries() {
-		return this.allLibraries && this.portfolios.length > 1;
+		return this.allLibraries && !this.sharedViewId && this.viewLibraries().length > 1;
 	}
 
-	/** The switcher only earns its space when there is something to switch to. */
-	renderPortfolioBar() {
-		const bar = document.getElementById("portfolioBar");
-		const select = document.getElementById("globalPortfolioSelect");
-		const multiple = this.portfolios.length > 1;
+	/** Every library the lists can show: the user's own, then the shared ones. */
+	viewLibraries() {
+		return [...this.portfolios, ...this.sharedPortfolios];
+	}
 
-		bar.classList.toggle("hidden", !multiple || this.activeTab === "save");
-		if (!multiple) return;
+	/**
+	 * The library filter, as badges under "Add current site" — only when there
+	 * is a choice. A shared library carries an icon and its owner's name.
+	 */
+	renderLibraryChips() {
+		const wrap = document.getElementById("libraryChips");
+		if (!wrap) return;
+		const multiple = this.viewLibraries().length > 1;
+		wrap.classList.toggle("hidden", !multiple);
+		if (!multiple) {
+			wrap.innerHTML = "";
+			return;
+		}
 
-		const all = `<option value="${ALL_LIBRARIES}">${this.escapeHtml(this.t("allLibraries"))}</option>`;
-		select.innerHTML = all + this.portfolios.map((p) => `<option value="${p.id}">${this.escapeHtml(p.name)}</option>`).join("");
-		if (this.allLibraries) select.value = ALL_LIBRARIES;
-		else if (this.selectedPortfolioId) select.value = String(this.selectedPortfolioId);
+		const active = this.showingAllLibraries() ? ALL_LIBRARIES : String(this.sharedViewId || this.selectedPortfolioId);
+		const chip = (value, label, { icon = "", title = "" } = {}) => {
+			const on = value === active;
+			const tip = title ? ` title="${this.escapeHtml(title)}"` : "";
+			const glyph = icon ? `<span class="material-symbols-outlined">${icon}</span>` : "";
+			return `<button type="button" class="library-chip${on ? " is-active" : ""}" role="radio" aria-checked="${on}" data-library="${this.escapeHtml(value)}"${tip}>${glyph}<span class="library-chip-label">${this.escapeHtml(label)}</span></button>`;
+		};
+		wrap.setAttribute("aria-label", this.t("libraries"));
+		wrap.innerHTML = [
+			chip(ALL_LIBRARIES, this.t("allLibraries")),
+			...this.portfolios.map((p) => chip(String(p.id), p.name)),
+			...this.sharedPortfolios.map((p) =>
+				chip(String(p.id), p.name, { icon: "folder_shared", title: p.owner_name ? this.t("sharedBy").replace("{name}", p.owner_name) : "" }),
+			),
+		].join("");
 	}
 
 	/**
@@ -1746,22 +1796,89 @@ class LinkPocketApp {
 			this.renderPortfolioSelect();
 		}
 
-		this.renderPortfolioBar();
+		this.renderLibraryChips();
 
 		if (idChanged) {
 			await this.fetchFolders();
 			this.renderFolderList(document.getElementById("folderSearch")?.value || "");
 		}
 
-		// Another save destination while every library is listed leaves the
-		// lists as they are: only a change of scope refreshes them.
-		if (!allChanged && this.allLibraries) return;
+		// Another save destination while every library (or a shared one) is
+		// listed leaves the lists as they are: only a change of scope refreshes them.
+		if (!allChanged && (this.allLibraries || this.sharedViewId)) return;
 
 		this.homeLoaded = false;
 		this.linksLoaded = false;
 
 		await this.loadHome({ force: true });
 		if (this.activeTab === "library") await this.loadLibrary();
+	}
+
+	/**
+	 * A badge of the library filter. Own libraries go through selectPortfolio()
+	 * (they are also the save destination); a shared one only scopes the lists.
+	 */
+	async selectLibraryView(value) {
+		const shared = this.sharedPortfolios.find((p) => String(p.id) === String(value));
+		if (shared) {
+			if (this.sharedViewId === shared.id) return;
+			this.sharedViewId = shared.id;
+			this.cacheSession({ librarySharedView: shared.id });
+			if (this.allLibraries) {
+				this.allLibraries = false;
+				this.cacheSession({ libraryAllPortfolios: false });
+			}
+			this.renderLibraryChips();
+			await this.reloadScopedLists();
+			return;
+		}
+
+		const target = value === ALL_LIBRARIES ? ALL_LIBRARIES : parseInt(value, 10);
+		if (!this.sharedViewId) return this.selectPortfolio(target);
+
+		// Back from a shared library: when the badge names the scope already
+		// stored, selectPortfolio() sees no change — reload here instead.
+		this.sharedViewId = null;
+		this.cacheSession({ librarySharedView: null });
+		const unchanged = target === ALL_LIBRARIES ? this.allLibraries : !this.allLibraries && target === this.selectedPortfolioId;
+		if (!unchanged) return this.selectPortfolio(target);
+		this.renderLibraryChips();
+		await this.reloadScopedLists();
+	}
+
+	/** Home sections and library, fetched again for a new scope. */
+	async reloadScopedLists() {
+		this.homeLoaded = false;
+		this.linksLoaded = false;
+		await this.loadHome({ force: true });
+		if (this.activeTab === "library") await this.loadLibrary();
+	}
+
+	/** The setting just changed: list (or drop) the shared libraries, then the links. */
+	async applySharedLibrariesSetting() {
+		await this.fetchPortfolios();
+		await this.reloadScopedLists();
+	}
+
+	/** Folder tree of one library, kept with the others in `libraryFolders`. */
+	async fetchLibraryFolders(portfolioId) {
+		try {
+			const res = await this.apiRequest(`/categories?portfolio_id=${encodeURIComponent(portfolioId)}`);
+			this.libraryFolders.set(portfolioId, res?.data || res || []);
+		} catch {
+			/* keep the previous tree: its links fall under "no folder" at worst */
+		}
+	}
+
+	/** Folders of the library the list shows, when it shows a single one. */
+	viewFolders() {
+		return this.sharedViewId ? this.libraryFolders.get(this.sharedViewId) || [] : this.folders;
+	}
+
+	/** Favorites need write access: a read-only shared library has no toggle. */
+	canFavorite(link) {
+		const shared = this.sharedPortfolios.find((p) => p.id === link.portfolio_id);
+		return !shared || shared.role !== "read";
 	}
 
 	// ─── Library ─────────────────────────────────────────────────────────────
@@ -1779,7 +1896,13 @@ class LinkPocketApp {
 			// The tab can be opened before syncSession has fetched the folder
 			// tree; without it every link would land under "no folder". All
 			// libraries at once need the folder tree of each of them.
-			const folders = this.showingAllLibraries() ? this.fetchAllLibraryFolders() : this.folders.length ? Promise.resolve() : this.fetchFolders();
+			const folders = this.showingAllLibraries()
+				? this.fetchAllLibraryFolders()
+				: this.sharedViewId
+					? this.fetchLibraryFolders(this.sharedViewId)
+					: this.folders.length
+						? Promise.resolve()
+						: this.fetchFolders();
 			const [res] = await Promise.all([this.fetchLinks(params), folders]);
 			this.links = res?.data || res || [];
 			this.renderLinks(this.links);
@@ -1805,7 +1928,7 @@ class LinkPocketApp {
 	 */
 	async fetchAllLibraryFolders() {
 		const entries = await Promise.all(
-			this.portfolios.map(async (portfolio) => {
+			this.viewLibraries().map(async (portfolio) => {
 				if (portfolio.id === this.selectedPortfolioId && this.folders.length) return [portfolio.id, this.folders];
 				try {
 					const res = await this.apiRequest(`/categories?portfolio_id=${encodeURIComponent(portfolio.id)}`);
@@ -1870,7 +1993,7 @@ class LinkPocketApp {
 		}
 
 		const sorted = this.sortLinks(links);
-		const nodes = this.showingAllLibraries() ? this.createLibraryGroups(sorted) : this.createFolderGroups(sorted, this.folders, 0, UNFILED_ID);
+		const nodes = this.showingAllLibraries() ? this.createLibraryGroups(sorted) : this.createFolderGroups(sorted, this.viewFolders(), 0, UNFILED_ID);
 
 		nodes.forEach((node) => list.insertBefore(node, empty));
 		list.style.opacity = "1";
@@ -1901,12 +2024,13 @@ class LinkPocketApp {
 	 * still show up, under "no folder".
 	 */
 	createLibraryGroups(links) {
-		const byLibrary = new Map(this.portfolios.map((p) => [p.id, []]));
+		const libraries = this.viewLibraries();
+		const byLibrary = new Map(libraries.map((p) => [p.id, []]));
 		const strays = [];
 		for (const link of links) (byLibrary.get(link.portfolio_id) || strays).push(link);
 
 		const nodes = [];
-		for (const portfolio of this.portfolios) {
+		for (const portfolio of libraries) {
 			const own = byLibrary.get(portfolio.id);
 			if (!own.length) continue;
 			const children = this.createFolderGroups(own, this.libraryFolders.get(portfolio.id) || [], 1, `${UNFILED_ID}:${portfolio.id}`);
@@ -2112,7 +2236,7 @@ class LinkPocketApp {
                         ${favIcon}
                     </div>
                 </div>
-                <span class="link-fav-toggle${link.is_favorite ? " is-on" : ""}" role="button" tabindex="0" data-fav-toggle title="${favLabel}" aria-label="${favLabel}" aria-pressed="${link.is_favorite ? "true" : "false"}"><span class="material-symbols-outlined">bookmark</span></span>
+                ${this.canFavorite(link) ? `<span class="link-fav-toggle${link.is_favorite ? " is-on" : ""}" role="button" tabindex="0" data-fav-toggle title="${favLabel}" aria-label="${favLabel}" aria-pressed="${link.is_favorite ? "true" : "false"}"><span class="material-symbols-outlined">bookmark</span></span>` : ""}
                 <span class="material-symbols-outlined link-card-open">open_in_new</span>
             `;
 
@@ -2219,7 +2343,7 @@ class LinkPocketApp {
 
 		let links = [];
 		try {
-			const res = await this.fetchLinks({ search: query, per_page: 8 });
+			const res = await this.fetchLinks({ search: query, per_page: 8, ...(this.sharedPortfolios.length ? { include_shared: 1 } : {}) });
 			links = (res?.data || res || []).slice(0, 8);
 		} catch (err) {
 			if (requestId !== this.paletteRequestId) return;
@@ -2697,10 +2821,10 @@ class LinkPocketApp {
 		document.getElementById("addCurrentBtn").addEventListener("click", addCurrent);
 		document.getElementById("addCurrentFormBtn").addEventListener("click", addCurrent);
 
-		// ── Library switcher ──
-		document.getElementById("globalPortfolioSelect").addEventListener("change", (e) => {
-			const value = e.target.value;
-			this.selectPortfolio(value === ALL_LIBRARIES ? ALL_LIBRARIES : parseInt(value, 10));
+		// ── Library filter (badges) ──
+		document.getElementById("libraryChips").addEventListener("click", (e) => {
+			const chip = e.target.closest("[data-library]");
+			if (chip) this.selectLibraryView(chip.dataset.library);
 		});
 
 		// ── Library: collapse / expand a folder ──

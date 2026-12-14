@@ -55,6 +55,9 @@ const LOCALES = {
         viewList: 'List',
         viewIcons: 'Icons',
         allLibraries: 'All libraries',
+        libraries: 'Libraries',
+        sharedBy: 'Shared by {name}',
+        showSharedLibraries: 'Show libraries shared with me',
 
         // Home screen
         addCurrentSite: 'Add current site',
@@ -237,6 +240,9 @@ const LOCALES = {
         viewList: 'Liste',
         viewIcons: 'Icônes',
         allLibraries: 'Toutes les bibliothèques',
+        libraries: 'Bibliothèques',
+        sharedBy: 'Partagée par {name}',
+        showSharedLibraries: 'Afficher les bibliothèques partagées avec moi',
 
         // Home screen
         addCurrentSite: 'Ajouter le site actuel',
@@ -419,6 +425,9 @@ const LOCALES = {
         viewList: 'Liste',
         viewIcons: 'Symbole',
         allLibraries: 'Alle Bibliotheken',
+        libraries: 'Bibliotheken',
+        sharedBy: 'Geteilt von {name}',
+        showSharedLibraries: 'Mit mir geteilte Bibliotheken anzeigen',
 
         // Home screen
         addCurrentSite: 'Aktuelle Seite hinzufügen',

@@ -252,16 +252,6 @@
 				</div>
 			</div>
 
-			<!-- Library switcher — shared by the home and library tabs,
-			     shown only when the account has more than one library -->
-			<div
-				class="portfolio-bar hidden"
-				id="portfolioBar">
-				<span class="material-symbols-outlined portfolio-bar-icon">library_books</span>
-				<select id="globalPortfolioSelect"></select>
-				<span class="material-symbols-outlined picker-arrow">expand_more</span>
-			</div>
-
 			<!-- Tab Panels -->
 			<main class="app-main">
 				<!-- ── SAVE TAB ── -->
@@ -518,6 +508,13 @@
 							</span>
 							<span class="material-symbols-outlined add-current-icon">add_circle</span>
 						</button>
+
+						<!-- Library filter, as badges — shown when there is more than one
+						     library (shared ones included when the setting allows them) -->
+						<div
+							class="library-chips hidden"
+							id="libraryChips"
+							role="radiogroup"></div>
 
 						<!-- Favorites -->
 						<section
@@ -941,6 +938,19 @@
 								<input
 									type="checkbox"
 									id="openInNewTabSetting" />
+								<span class="toggle-thumb"></span>
+							</div>
+						</label>
+					</div>
+
+					<div class="settings-row toggle-row">
+						<span class="material-symbols-outlined settings-row-icon">folder_shared</span>
+						<label class="toggle-label">
+							<span data-i18n="showSharedLibraries">Show libraries shared with me</span>
+							<div class="toggle-track">
+								<input
+									type="checkbox"
+									id="showSharedLibrariesSetting" />
 								<span class="toggle-thumb"></span>
 							</div>
 						</label>

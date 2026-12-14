@@ -30,7 +30,7 @@ const LOCALES = {
 
         // Main view
         logout: 'Logout',
-        save: 'Save',
+        save: 'Add',
         library: 'Library',
         addLink: 'Add Link',
         quickSave: 'Quick Save',
@@ -59,7 +59,6 @@ const LOCALES = {
         // Home screen
         addCurrentSite: 'Add current site',
         currentSiteUnavailable: 'This page cannot be saved',
-        currentSiteUnavailableHint: 'Open a web page to save it',
         seeAll: 'See all',
         uncategorized: 'No folder',
 
@@ -101,7 +100,6 @@ const LOCALES = {
         themeSystem: 'System',
         themeLight: 'Light',
         themeDark: 'Dark',
-        autoFill: 'Auto-fill with current page info',
         openInNewTab: 'Open links in a new tab',
         homeScreen: 'Home screen',
         openMode: 'Open LinkPocket in',
@@ -214,7 +212,7 @@ const LOCALES = {
 
         // Main view
         logout: 'Déconnexion',
-        save: 'Sauvegarder',
+        save: 'Ajouter',
         library: 'Bibliothèque',
         addLink: 'Ajouter un lien',
         quickSave: 'Sauvegarde rapide',
@@ -243,7 +241,6 @@ const LOCALES = {
         // Home screen
         addCurrentSite: 'Ajouter le site actuel',
         currentSiteUnavailable: 'Cette page ne peut pas être enregistrée',
-        currentSiteUnavailableHint: 'Ouvrez une page web pour l’enregistrer',
         seeAll: 'Voir tout',
         uncategorized: 'Sans dossier',
 
@@ -285,7 +282,6 @@ const LOCALES = {
         themeSystem: 'Système',
         themeLight: 'Clair',
         themeDark: 'Sombre',
-        autoFill: 'Remplir automatiquement avec les infos de la page',
         openInNewTab: 'Ouvrir les liens dans un nouvel onglet',
         homeScreen: 'Écran d’accueil',
         openMode: 'Ouvrir LinkPocket dans',
@@ -398,7 +394,7 @@ const LOCALES = {
 
         // Main view
         logout: 'Abmelden',
-        save: 'Speichern',
+        save: 'Hinzufügen',
         library: 'Bibliothek',
         addLink: 'Link hinzufügen',
         quickSave: 'Schnellspeichern',
@@ -427,7 +423,6 @@ const LOCALES = {
         // Home screen
         addCurrentSite: 'Aktuelle Seite hinzufügen',
         currentSiteUnavailable: 'Diese Seite kann nicht gespeichert werden',
-        currentSiteUnavailableHint: 'Öffnen Sie eine Webseite, um sie zu speichern',
         seeAll: 'Alle anzeigen',
         uncategorized: 'Kein Ordner',
 
@@ -469,7 +464,6 @@ const LOCALES = {
         themeSystem: 'System',
         themeLight: 'Hell',
         themeDark: 'Dunkel',
-        autoFill: 'Automatisch mit Seiteninfo ausfüllen',
         openInNewTab: 'Links in neuem Tab öffnen',
         homeScreen: 'Startbildschirm',
         openMode: 'LinkPocket öffnen in',

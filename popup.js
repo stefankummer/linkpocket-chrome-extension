@@ -147,7 +147,6 @@ const FAVORITE_SHORTCUTS = 9;
  */
 const DEFAULT_SETTINGS = {
 	apiEndpoint: DEFAULT_API_ENDPOINT,
-	autoGetSelection: true,
 	language: null,
 	theme: "dark",
 	openInNewTab: true,
@@ -283,11 +282,10 @@ class LinkPocketApp {
 		// Link handed over by the "Save to LinkPocket" context menu entry
 		this.pendingLink = null;
 
-		// Side panel state. The panel outlives tab switches, so it follows the
-		// active tab — unless the user is typing in the save form.
+		// Side panel state. The panel outlives tab switches, so its "add
+		// current site" buttons follow the active tab (never the add form).
 		this.windowId = null;
 		this.pageAccess = !IS_SIDE_PANEL; // the popup always has activeTab
-		this.saveFormTouched = false;
 		this.followTabTimer = null;
 		this.uiReady = false;
 
@@ -371,12 +369,12 @@ class LinkPocketApp {
 	}
 
 	/**
-	 * Side panel: re-read the active tab after a switch or a navigation. A
-	 * form the user is editing, or a context menu target, is left untouched.
+	 * Side panel: re-read the active tab after a switch or a navigation. Only
+	 * the "add current site" buttons follow it: the add form holds what the
+	 * user chose, it is never replaced behind their back.
 	 */
 	async followActiveTab() {
 		if (!this.apiKey) return;
-		const previous = `${this.currentTab?.url || ""}\n${this.currentTab?.title || ""}`;
 		try {
 			const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 			this.currentTab = this.isSavableTab(tab) ? tab : null;
@@ -384,24 +382,7 @@ class LinkPocketApp {
 			this.currentTab = null;
 		}
 
-		const keepForm = !!this.pendingLink || this.saveFormTouched;
-		// A title arriving after the URL counts too: the first fill may hold the URL
-		const moved = `${this.currentTab?.url || ""}\n${this.currentTab?.title || ""}` !== previous;
-
-		if (!keepForm && moved) {
-			// The previous page's details no longer describe anything
-			for (const id of ["linkUrl", "linkTitle", "linkDescription"]) {
-				document.getElementById(id).value = "";
-			}
-			document.getElementById("currentPageTitle").textContent = "—";
-			document.getElementById("currentPageUrl").textContent = "—";
-			const favicon = document.getElementById("currentFavicon");
-			favicon.style.display = "none";
-			favicon.nextElementSibling.style.display = "flex";
-		}
-
-		this.renderCurrentSiteCard({ form: !keepForm });
-		if (!keepForm && moved && this.settings.autoGetSelection) this.autoFillCurrentTab();
+		this.renderCurrentSiteCard();
 	}
 
 	/** Side panel without page access: ask for it (needs the click's user gesture). */
@@ -510,7 +491,6 @@ class LinkPocketApp {
 		document.getElementById("userDropdown").classList.add("hidden");
 		document.getElementById("languageSelect").value = this.settings.language || this.currentLang;
 		document.getElementById("themeSelect").value = this.settings.theme || "dark";
-		document.getElementById("autoGetSelection").checked = this.settings.autoGetSelection !== false;
 		document.getElementById("openInNewTabSetting").checked = this.settings.openInNewTab !== false;
 		document.getElementById("contextMenuSetting").checked = this.settings.contextMenuEnabled !== false;
 		document.getElementById("recentCountSelect").value = String(this.settings.recentCount);
@@ -552,7 +532,6 @@ class LinkPocketApp {
 
 		this.settings.language = document.getElementById("languageSelect").value;
 		this.settings.theme = document.getElementById("themeSelect").value;
-		this.settings.autoGetSelection = document.getElementById("autoGetSelection").checked;
 		this.settings.openInNewTab = document.getElementById("openInNewTabSetting").checked;
 		this.settings.contextMenuEnabled = document.getElementById("contextMenuSetting").checked;
 		this.settings.recentCount = this.normalizeSectionSize(document.getElementById("recentCountSelect").value);
@@ -1440,22 +1419,20 @@ class LinkPocketApp {
 		}
 
 		this.renderCurrentSiteCard();
-		// The context menu target wins over the active tab — they differ as soon
-		// as the user right-clicked a link rather than the page itself.
-		if (this.settings.autoGetSelection && !this.pendingLink) this.autoFillCurrentTab();
 	}
 
 	/**
-	 * The button that jumps to the save tab, already filled in. It exists twice
-	 * — on the home screen, and in the library for when the home tab is off —
-	 * and both copies always show the same page.
+	 * The "add current site" button. It exists twice — in the library (jumps to
+	 * the add tab, filled in) and on top of the add form (fills it) — and both
+	 * copies always show the same page.
 	 */
-	renderCurrentSiteCard({ form = true } = {}) {
+	renderCurrentSiteCard() {
 		// Side panel without host access: the tab may well be savable, the panel
 		// just cannot read it yet — the card turns into the permission request.
 		const needsAccess = !this.currentTab && !this.pageAccess;
 		const cards = [
 			{ btn: "addCurrentBtn", url: "addCurrentUrl", img: "addCurrentFavicon" },
+			{ btn: "addCurrentFormBtn", url: "addCurrentFormUrl", img: "addCurrentFormFavicon" },
 		];
 
 		for (const ids of cards) {
@@ -1490,43 +1467,6 @@ class LinkPocketApp {
 			img.nextElementSibling.style.display = "none";
 		}
 
-		if (form) this.renderSaveFormAvailability();
-	}
-
-	/**
-	 * The save tab exists to capture the page the user is on. On an internal
-	 * page there is nothing to capture, so the form is greyed out and the
-	 * preview card carries the same message as the home button — rather than
-	 * letting the user fill in a form that ends on "URL required".
-	 */
-	renderSaveFormAvailability() {
-		const savable = !!this.currentTab || !!this.pendingLink;
-		const card = document.getElementById("currentPageCard");
-		const title = document.getElementById("currentPageTitle");
-		const url = document.getElementById("currentPageUrl");
-		const form = document.getElementById("linkForm");
-		if (!card || !form) return;
-
-		card.classList.toggle("is-unavailable", !savable);
-		form.classList.toggle("form-disabled", !savable);
-
-		// Native controls stop responding; the custom pickers are divs, so the
-		// class above is what makes them inert.
-		form.querySelectorAll("input, textarea, select, button").forEach((el) => {
-			el.disabled = !savable;
-		});
-
-		if (!savable) {
-			title.textContent = this.t("currentSiteUnavailable");
-			url.textContent = this.t(this.pageAccess ? "currentSiteUnavailableHint" : "allowPageAccessHint");
-			const favicon = document.getElementById("currentFavicon");
-			favicon.style.display = "none";
-			favicon.nextElementSibling.style.display = "flex";
-			return;
-		}
-
-		// Re-enabling must not resurrect AI buttons the plan or quota forbids
-		this.updateAiUI();
 	}
 
 	/**
@@ -1540,40 +1480,49 @@ class LinkPocketApp {
 		document.getElementById("linkUrl").value = pending.url;
 		document.getElementById("linkTitle").value = pending.title || "";
 
-		document.getElementById("currentPageTitle").textContent = pending.title || pending.url;
-		document.getElementById("currentPageUrl").textContent = pending.url;
-
-		const favicon = document.getElementById("currentFavicon");
-		favicon.src = this.faviconUrlFor(pending.url);
-		favicon.style.display = "";
-		favicon.nextElementSibling.style.display = "none";
-
-		this.renderSaveFormAvailability();
 		this.completeMetaFromApi(pending.url);
 		this.focusElement("linkTitle");
 	}
 
-	autoFillCurrentTab() {
+	/** "Add current site": the form takes the page the user is on. */
+	fillFromCurrentTab() {
 		const tab = this.currentTab;
 		if (!tab) return;
-		this.saveFormTouched = false;
 
 		document.getElementById("linkUrl").value = tab.url;
 		document.getElementById("linkTitle").value = tab.title || "";
-
-		// Update page preview card
-		document.getElementById("currentPageTitle").textContent = tab.title || tab.url;
-		document.getElementById("currentPageUrl").textContent = tab.url;
-
-		// Try to load favicon
-		const faviconImg = document.getElementById("currentFavicon");
-		faviconImg.src = this.faviconUrlFor(tab.url);
-		faviconImg.style.display = "";
-		faviconImg.nextElementSibling.style.display = "none";
+		document.getElementById("linkDescription").value = "";
 
 		// EXT-33: complete title/description from the page's real meta
 		// tags, without ever blocking the instant tab.title prefill.
 		this.completeMetaFromApi(tab.url);
+	}
+
+	/**
+	 * An address typed or pasted by hand: complete a missing scheme, put the
+	 * host name as a provisional title, then ask the API for the real title and
+	 * description. Favicon, screenshot and indexing follow on the server once
+	 * the link is saved, as for any link.
+	 */
+	completeTypedUrl() {
+		const urlInput = document.getElementById("linkUrl");
+		let value = urlInput.value.trim();
+		if (!value) return;
+		if (!/^[a-z][a-z0-9+.-]*:/i.test(value)) value = `https://${value}`;
+		urlInput.value = value;
+
+		let host;
+		try {
+			const parsed = new URL(value);
+			if (!/^https?:$/.test(parsed.protocol) || !parsed.hostname.includes(".")) return;
+			host = parsed.hostname;
+		} catch {
+			return;
+		}
+
+		const titleInput = document.getElementById("linkTitle");
+		if (!titleInput.value.trim()) titleInput.value = host;
+		this.completeMetaFromApi(value);
 	}
 
 	/**
@@ -2360,17 +2309,11 @@ class LinkPocketApp {
 		document.getElementById("linkForm").reset();
 		this.selectedTags = [];
 		this.selectedFolder = null;
-		// The context menu target has been dealt with: follow the tab again
+		// The context menu target has been dealt with
 		this.pendingLink = null;
-		this.saveFormTouched = false;
 		this.renderPortfolioSelect(); // form.reset() blanks the native select
 		this.renderSelectedFolder();
 		this.renderSelectedTags();
-		// Dropping the pending link can turn the form back into "nothing to save"
-		this.renderSaveFormAvailability();
-		if (this.settings.autoGetSelection) {
-			this.autoFillCurrentTab();
-		}
 	}
 
 	// ─── Portfolio picker ────────────────────────────────────────────────────
@@ -2742,16 +2685,17 @@ class LinkPocketApp {
 			});
 		});
 
-		// ── Save the page the user is on (home, and library when home is off) ──
+		// ── Add the page the user is on (library, and on top of the add form) ──
+		// The add tab opens empty; only these buttons fill it with the page.
 		const addCurrent = () => {
 			if (!this.currentTab && !this.pageAccess) return this.requestPageAccess();
 			if (!this.currentTab) return;
-			// Fill the form even when auto-fill is off: the intent is explicit here.
-			this.autoFillCurrentTab();
+			this.fillFromCurrentTab();
 			this.switchTab("save");
 			this.focusElement("linkTitle");
 		};
 		document.getElementById("addCurrentBtn").addEventListener("click", addCurrent);
+		document.getElementById("addCurrentFormBtn").addEventListener("click", addCurrent);
 
 		// ── Library switcher ──
 		document.getElementById("globalPortfolioSelect").addEventListener("change", (e) => {
@@ -2894,12 +2838,10 @@ class LinkPocketApp {
 			}
 		});
 
-		// ── Save form ──
-		// Typed by the user (programmatic fills fire no event): the side panel
-		// then stops replacing the form when the active tab changes.
-		document.getElementById("linkForm").addEventListener("input", () => {
-			this.saveFormTouched = true;
-		});
+		// ── Add form ──
+		// Any address can be added by hand: complete it once typed or pasted
+		// ("change" fires when the field is left)
+		document.getElementById("linkUrl").addEventListener("change", () => this.completeTypedUrl());
 
 		// AI buttons (Pro+ — visibility handled by updateAiUI)
 		document.getElementById("aiDescriptionBtn").addEventListener("click", () => this.aiGenerateDescription());

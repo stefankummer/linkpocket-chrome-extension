@@ -269,34 +269,36 @@
 					id="savePanel"
 					class="panel hidden">
 					<div class="panel-scroll">
-						<!-- Current page preview -->
-						<div
-							class="current-page-card"
-							id="currentPageCard">
-							<div class="current-page-favicon">
+						<!-- Fill the form from the page the user is on (the form starts empty) -->
+						<button
+							type="button"
+							id="addCurrentFormBtn"
+							class="add-current-card add-current-form">
+							<span class="add-current-favicon">
 								<img
-									id="currentFavicon"
+									id="addCurrentFormFavicon"
 									src=""
 									alt="" />
-								<div
+								<span
 									class="favicon-fallback"
-									style="display: none">
-									🌐
-								</div>
-							</div>
-							<div class="current-page-info">
-								<div
-									class="current-page-title"
-									id="currentPageTitle">
-									—
-								</div>
-								<div
-									class="current-page-url"
-									id="currentPageUrl">
-									—
-								</div>
-							</div>
-						</div>
+									style="display: none"
+									>🌐</span
+								>
+							</span>
+							<span class="add-current-text">
+								<span
+									class="add-current-label"
+									data-i18n="addCurrentSite"
+									>Add current site</span
+								>
+								<span
+									class="add-current-url"
+									id="addCurrentFormUrl"
+									>—</span
+								>
+							</span>
+							<span class="material-symbols-outlined add-current-icon">add_circle</span>
+						</button>
 
 						<form
 							id="linkForm"
@@ -830,7 +832,7 @@
 					data-tab="save"
 					id="navSave">
 					<span class="material-symbols-outlined">bookmark_add</span>
-					<span data-i18n="save">Save</span>
+					<span data-i18n="save">Add</span>
 				</button>
 			</nav>
 		</div>
@@ -931,19 +933,6 @@
 				</div>
 
 				<div class="settings-section">
-					<div class="settings-row toggle-row">
-						<span class="material-symbols-outlined settings-row-icon">auto_fix_high</span>
-						<label class="toggle-label">
-							<span data-i18n="autoFill">Auto-fill current page</span>
-							<div class="toggle-track">
-								<input
-									type="checkbox"
-									id="autoGetSelection" />
-								<span class="toggle-thumb"></span>
-							</div>
-						</label>
-					</div>
-
 					<div class="settings-row toggle-row">
 						<span class="material-symbols-outlined settings-row-icon">open_in_new</span>
 						<label class="toggle-label">

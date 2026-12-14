@@ -375,32 +375,9 @@ html.side-panel body {
    SAVE PANEL
    ========================================================= */
 
-/* Current page preview card */
-.current-page-card {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 10px 12px;
-    background: var(--carbon-light);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
+/* "Add current site" on top of the add form */
+.add-current-form {
     margin-bottom: 14px;
-}
-
-.current-page-favicon {
-    width: 32px;
-    height: 32px;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.current-page-favicon img {
-    width: 20px;
-    height: 20px;
-    border-radius: 4px;
-    object-fit: contain;
 }
 
 .favicon-fallback {
@@ -409,28 +386,6 @@ html.side-panel body {
     height: 20px;
     align-items: center;
     justify-content: center;
-}
-
-.current-page-info {
-    flex: 1;
-    min-width: 0;
-}
-
-.current-page-title {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.current-page-url {
-    font-size: 11px;
-    color: var(--text-muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 
 /* Save Form */
@@ -2378,29 +2333,6 @@ kbd {
 .dropdown-avatar {
     overflow: hidden;
     position: relative;
-}
-
-/* =========================================================
-   SAVE FORM — nothing to capture
-   =========================================================
-   On an internal page (chrome://, about:, …) there is no URL to save, so the
-   form is inert and the preview card says why. */
-.current-page-card.is-unavailable {
-    border-style: dashed;
-    border-color: var(--border-hover);
-    background: transparent;
-}
-
-.current-page-card.is-unavailable .current-page-title {
-    color: var(--text-muted);
-    font-weight: 600;
-}
-
-.form-disabled {
-    opacity: 0.45;
-    /* The folder and tag pickers are divs — `disabled` means nothing to them */
-    pointer-events: none;
-    user-select: none;
 }
 
 /* =========================================================

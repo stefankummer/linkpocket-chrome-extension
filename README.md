@@ -70,9 +70,9 @@ Réglage **Ouvrir LinkPocket dans** (`settings.openMode`, `"popup"` par défaut 
   réclame le lien en attente dès qu'il est écrit (`storage.onChanged`).
 - **Le panneau reste ouvert** — ouvrir un lien ou enregistrer ne le ferme pas
   (retour à la Bibliothèque après une sauvegarde). Il suit l'onglet actif
-  (`tabs.onActivated` / `onUpdated`) et remet à jour la carte « Ajouter le site
-  actuel » et le formulaire, sauf si l'utilisateur a commencé à le remplir ou
-  qu'un lien du menu contextuel est en attente.
+  (`tabs.onActivated` / `onUpdated`) et remet à jour les boutons « Ajouter le site
+  actuel ». Le formulaire, lui, ne bouge pas : il ne contient que ce que
+  l'utilisateur a choisi.
 - **Accès aux pages** — `activeTab` ne vaut que pour l'onglet du clic. Le panneau
   demande donc une fois les hôtes optionnels `https://*/*` et `http://*/*`
   (`optional_host_permissions`, aucun avertissement à l'installation) : tant
@@ -82,7 +82,7 @@ Réglage **Ouvrir LinkPocket dans** (`settings.openMode`, `"popup"` par défaut 
 ## Onglets
 
 Deux onglets dans la barre du bas : **Bibliothèque**, l'écran de démarrage, et
-**Sauvegarder**. Le popup ouvre sur Bibliothèque, sauf quand un lien est en
+**Ajouter**. Le popup ouvre sur Bibliothèque, sauf quand un lien est en
 attente (voir Menu contextuel).
 
 ## Haut de la bibliothèque (ex-écran d'accueil)
@@ -90,7 +90,7 @@ attente (voir Menu contextuel).
 La Bibliothèque est une seule colonne qui défile (`#libraryScroll`) :
 
 1. le bouton **Ajouter le site actuel**, qui remplit le formulaire avec l'onglet
-   courant et bascule sur Sauvegarder. Il est désactivé sur les pages non
+   courant et bascule sur Ajouter. Il est désactivé sur les pages non
    enregistrables (tout ce qui n'est pas `http(s)`) ;
 2. **Favoris** puis **Récents** (derniers liens enregistrés), alimentés par
    `/api/links` et limités à la bibliothèque choisie dans le sélecteur
@@ -122,7 +122,7 @@ supprimé au chargement des réglages : le sélecteur de bibliothèque le rempla
 ## Bibliothèques multiples
 
 Un sélecteur apparaît sous la recherche **dès qu'il y a plus d'une bibliothèque**,
-affiché sur la Bibliothèque (l'onglet Sauvegarder garde le sien dans
+affiché sur la Bibliothèque (l'onglet Ajouter garde le sien dans
 le formulaire ; les deux passent par `selectPortfolio()`, donc ils ne peuvent pas
 diverger). La bibliothèque courante est persistée dans `chrome.storage.local`
 (`selectedPortfolioId`) et rouverte au lancement suivant. Avec une seule
@@ -197,19 +197,23 @@ de l'utilisateur. La destination de sauvegarde rapide est un brouillon
 (`quickSaveDraft`) : choisir une bibliothèque remet le dossier à zéro, et les deux
 sont enregistrés ensemble.
 
-## Onglet Sauvegarder — page non enregistrable
+## Onglet Ajouter
 
-Sur une page interne (`chrome://`, `about:`, tout ce qui n'est pas `http(s)`), il
-n'y a rien à capturer : la carte d'aperçu affiche le même message que le bouton
-d'accueil et **le formulaire est grisé et inerte**. `renderSaveFormAvailability()`
-pose `disabled` sur les contrôles natifs et `.form-disabled` sur le formulaire —
-cette classe coupe `pointer-events`, seul moyen de neutraliser les pickers de
-dossier et de tags, qui sont des `div`. Les boutons IA suivent le même état :
-`fetchAiPlan()` répond après `loadCurrentTab()` et les réactiverait sinon au
-milieu d'un formulaire grisé.
+L'onglet s'ouvre **vide** : on peut y ajouter n'importe quelle adresse, pas
+seulement la page affichée. Il n'est pré-rempli que par :
 
-Conséquence assumée : la saisie manuelle d'un lien est elle aussi bloquée sur ces
-pages.
+- le bouton **Ajouter le site actuel**, présent deux fois — en haut de la
+  Bibliothèque (bascule sur Ajouter) et en haut du formulaire (le remplit) ;
+  `renderCurrentSiteCard()` tient les deux copies à jour, désactivées sur une
+  page non enregistrable (tout ce qui n'est pas `http(s)`) ;
+- le menu contextuel « Sauvegarder dans LinkPocket » (lien en attente).
+
+Une adresse tapée ou collée à la main est complétée quand on quitte le champ
+(`completeTypedUrl()`) : `https://` ajouté s'il manque, le nom d'hôte comme titre
+provisoire, puis titre et description réels via `/links/fetch-meta`. Favicon,
+capture et indexation suivent côté serveur à l'enregistrement, comme pour tout
+lien. L'ancien réglage « Remplir automatiquement avec les infos de la page »
+(`autoGetSelection`) n'existe plus.
 
 ## Menu contextuel
 
@@ -219,7 +223,7 @@ n'est stocké :
 - **Sauvegarder dans LinkPocket** — dépose la cible dans `chrome.storage.local`
   (`pendingUrl`, `pendingTitle`, `pendingAt`) puis ouvre le popup. Celui-ci
   réclame ce lien au démarrage (`consumePendingLink()`) et **ouvre directement
-  sur l'onglet Sauvegarder pré-rempli**, au lieu de l'accueil. Le lien en attente
+  sur l'onglet Ajouter pré-rempli**, au lieu de l'accueil. Le lien en attente
   périme après `PENDING_LINK_TTL` (60 s) : `openPopup()` peut être refusé par le
   navigateur, et une cible oubliée ne doit pas détourner une ouverture manuelle
   ultérieure.

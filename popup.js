@@ -127,11 +127,18 @@ const UNFILED_ID = "__unfiled__";
 /** Value of the library switcher entry that lifts the library scope. */
 const ALL_LIBRARIES = "all";
 
-/** Library display modes, in menu order; the first one is the default. */
-const LIBRARY_VIEWS = ["normal", "compact", "list"];
+/**
+ * Display modes, in toolbar order; the first one is the default. The library,
+ * the favorites and the recent links share the same four.
+ */
+const LIBRARY_VIEWS = ["normal", "compact", "list", "icons"];
+const HOME_VIEWS = LIBRARY_VIEWS;
 
-/** Favorites and recent links add a grid of icons to the library's modes. */
-const HOME_VIEWS = [...LIBRARY_VIEWS, "icons"];
+/** Library grouping: the folder tree (default) or every link in one flat list. */
+const LIBRARY_GROUPINGS = ["folders", "flat"];
+
+/** The first favorites open with the keys 1–9, as on the web app's home page. */
+const FAVORITE_SHORTCUTS = 9;
 
 /**
  * Single source of truth so a reset restores exactly what a fresh install has.
@@ -140,10 +147,10 @@ const HOME_VIEWS = [...LIBRARY_VIEWS, "icons"];
  */
 const DEFAULT_SETTINGS = {
 	apiEndpoint: DEFAULT_API_ENDPOINT,
-	autoGetSelection: true,
 	language: null,
 	theme: "dark",
 	openInNewTab: true,
+	showSharedLibraries: true,
 	recentCount: DEFAULT_HOME_SECTION_SIZE,
 	favoritesCount: DEFAULT_HOME_SECTION_SIZE,
 	contextMenuEnabled: true,
@@ -151,6 +158,8 @@ const DEFAULT_SETTINGS = {
 	quickSaveFolderId: null,
 	// What the toolbar icon opens: "popup" or "panel" (side panel / sidebar).
 	openMode: "popup",
+	// Close the side panel once Enter opens a search result (the popup always closes).
+	closeAfterSearch: true,
 };
 
 /**
@@ -186,6 +195,23 @@ function openSidePanel(windowId) {
 		return Promise.reject(err);
 	}
 	return Promise.reject(new Error("Side panel not supported"));
+}
+
+/**
+ * Close the side panel this page runs in. Chromium 141+ closes it through the
+ * API, older builds honour window.close(). Firefox only accepts
+ * sidebarAction.close() inside a user gesture: call it before any await.
+ */
+function closeSidePanel(windowId) {
+	if (firefoxSidebar?.close) {
+		firefoxSidebar.close().catch(() => {});
+		return;
+	}
+	if (chrome.sidePanel?.close && windowId != null) {
+		chrome.sidePanel.close({ windowId }).catch(() => window.close());
+		return;
+	}
+	window.close();
 }
 
 /** Select values are strings; numeric ids go back to the API as numbers. */
@@ -224,13 +250,15 @@ class LinkPocketApp {
 		this.aiPlan = null; // { plan, canUseAI, aiQuota } — AI buttons stay hidden until known
 		this.aiPlanError = null; // HTTP status of the last failed /plan call (404 = outdated API)
 
-		// Library state. The filter picks *which* links are listed (all /
-		// recently saved / favorites); the sort picks their order — the two are
-		// independent, and both survive popup reopens via chrome.storage.local.
+		// Library state. The filter picks *which* links are listed: "all", or
+		// "recent" / "favorites" after a "See all" — never stored, every open
+		// starts on the whole library. The sort picks their order, the grouping
+		// folders or one flat list, the view how rows look; those three survive
+		// popup reopens via chrome.storage.local.
 		this.links = [];
 		this.linksFilter = "all";
 		this.linksSort = "recent";
-		// How rows look: normal cards, compact one-liners, or a flat list
+		this.linksGrouping = LIBRARY_GROUPINGS[0];
 		this.linksView = LIBRARY_VIEWS[0];
 		this.linksLoaded = false;
 		this.collapsedFolders = new Set();
@@ -238,8 +266,15 @@ class LinkPocketApp {
 		// filtering by library, while selectedPortfolioId stays the library the
 		// save form and new folders use.
 		this.allLibraries = false;
-		// Folder trees of every library, keyed by library id — "all libraries" only
+		// Folder trees of every library, keyed by library id — "all libraries"
+		// and shared libraries
 		this.libraryFolders = new Map();
+		// Libraries shared with the user (team), listed only when the setting
+		// allows it. One of them can be the library filter, never a save
+		// destination: `sharedViewId` then scopes the lists instead of
+		// selectedPortfolioId.
+		this.sharedPortfolios = [];
+		this.sharedViewId = null;
 
 		// Home state
 		this.homeRecent = [];
@@ -255,11 +290,10 @@ class LinkPocketApp {
 		// Link handed over by the "Save to LinkPocket" context menu entry
 		this.pendingLink = null;
 
-		// Side panel state. The panel outlives tab switches, so it follows the
-		// active tab — unless the user is typing in the save form.
+		// Side panel state. The panel outlives tab switches, so its "add
+		// current site" buttons follow the active tab (never the add form).
 		this.windowId = null;
 		this.pageAccess = !IS_SIDE_PANEL; // the popup always has activeTab
-		this.saveFormTouched = false;
 		this.followTabTimer = null;
 		this.uiReady = false;
 
@@ -269,6 +303,7 @@ class LinkPocketApp {
 		this.paletteIndex = -1;
 		this.paletteQuery = "";
 		this.paletteRequestId = 0;
+		this.paletteDebounce = null;
 
 		// Active tab — the library is the start screen
 		this.activeTab = "library";
@@ -342,12 +377,12 @@ class LinkPocketApp {
 	}
 
 	/**
-	 * Side panel: re-read the active tab after a switch or a navigation. A
-	 * form the user is editing, or a context menu target, is left untouched.
+	 * Side panel: re-read the active tab after a switch or a navigation. Only
+	 * the "add current site" buttons follow it: the add form holds what the
+	 * user chose, it is never replaced behind their back.
 	 */
 	async followActiveTab() {
 		if (!this.apiKey) return;
-		const previous = `${this.currentTab?.url || ""}\n${this.currentTab?.title || ""}`;
 		try {
 			const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 			this.currentTab = this.isSavableTab(tab) ? tab : null;
@@ -355,24 +390,7 @@ class LinkPocketApp {
 			this.currentTab = null;
 		}
 
-		const keepForm = !!this.pendingLink || this.saveFormTouched;
-		// A title arriving after the URL counts too: the first fill may hold the URL
-		const moved = `${this.currentTab?.url || ""}\n${this.currentTab?.title || ""}` !== previous;
-
-		if (!keepForm && moved) {
-			// The previous page's details no longer describe anything
-			for (const id of ["linkUrl", "linkTitle", "linkDescription"]) {
-				document.getElementById(id).value = "";
-			}
-			document.getElementById("currentPageTitle").textContent = "—";
-			document.getElementById("currentPageUrl").textContent = "—";
-			const favicon = document.getElementById("currentFavicon");
-			favicon.style.display = "none";
-			favicon.nextElementSibling.style.display = "flex";
-		}
-
-		this.renderCurrentSiteCard({ form: !keepForm });
-		if (!keepForm && moved && this.settings.autoGetSelection) this.autoFillCurrentTab();
+		this.renderCurrentSiteCard();
 	}
 
 	/** Side panel without page access: ask for it (needs the click's user gesture). */
@@ -424,7 +442,7 @@ class LinkPocketApp {
 		});
 		// Text written from JS out of the translated nodes above
 		this.renderLibraryControls();
-		this.renderPortfolioBar();
+		this.renderLibraryChips();
 	}
 
 	// ─── Theme ────────────────────────────────────────────────────────────────
@@ -481,12 +499,13 @@ class LinkPocketApp {
 		document.getElementById("userDropdown").classList.add("hidden");
 		document.getElementById("languageSelect").value = this.settings.language || this.currentLang;
 		document.getElementById("themeSelect").value = this.settings.theme || "dark";
-		document.getElementById("autoGetSelection").checked = this.settings.autoGetSelection !== false;
 		document.getElementById("openInNewTabSetting").checked = this.settings.openInNewTab !== false;
+		document.getElementById("showSharedLibrariesSetting").checked = this.settings.showSharedLibraries !== false;
 		document.getElementById("contextMenuSetting").checked = this.settings.contextMenuEnabled !== false;
 		document.getElementById("recentCountSelect").value = String(this.settings.recentCount);
 		document.getElementById("favoritesCountSelect").value = String(this.settings.favoritesCount);
 		document.getElementById("openModeSelect").value = this.settings.openMode === "panel" ? "panel" : "popup";
+		document.getElementById("closeAfterSearchSetting").checked = this.settings.closeAfterSearch !== false;
 		// Firefox for Android and older Chromium builds have no side panel
 		document.getElementById("openModeSection").classList.toggle("hidden", !sidePanelSupported());
 		this.closePalette();
@@ -518,11 +537,12 @@ class LinkPocketApp {
 		const switchToPanel = openMode === "panel" && this.settings.openMode !== "panel" && !IS_SIDE_PANEL;
 		const panelOpening = switchToPanel ? openSidePanel(this.windowId).then(() => true, () => false) : null;
 		this.settings.openMode = openMode;
+		this.settings.closeAfterSearch = document.getElementById("closeAfterSearchSetting").checked;
 
 		this.settings.language = document.getElementById("languageSelect").value;
 		this.settings.theme = document.getElementById("themeSelect").value;
-		this.settings.autoGetSelection = document.getElementById("autoGetSelection").checked;
 		this.settings.openInNewTab = document.getElementById("openInNewTabSetting").checked;
+		this.settings.showSharedLibraries = document.getElementById("showSharedLibrariesSetting").checked;
 		this.settings.contextMenuEnabled = document.getElementById("contextMenuSetting").checked;
 		this.settings.recentCount = this.normalizeSectionSize(document.getElementById("recentCountSelect").value);
 		this.settings.favoritesCount = this.normalizeSectionSize(document.getElementById("favoritesCountSelect").value);
@@ -546,6 +566,9 @@ class LinkPocketApp {
 			this.homeLoaded = false;
 			await this.loadHome();
 		}
+
+		// Shared libraries come and go with their setting: badges, then lists
+		if (changedId === "showSharedLibrariesSetting") await this.applySharedLibrariesSetting();
 
 		this.showToast(this.t("settingsSaved") || "Settings saved");
 
@@ -665,7 +688,7 @@ class LinkPocketApp {
 	 */
 	async loadSession() {
 		return new Promise((resolve) => {
-			const keys = ["apiKey", "cachedUser", "cachedFolders", "cachedTags", "cachedPortfolios", "selectedPortfolioId", "cachedHomeRecent", "cachedHomeFavorites", "collapsedFolders", "libraryFilter", "librarySort", "libraryView", "libraryAllPortfolios", "homeViews"];
+			const keys = ["apiKey", "cachedUser", "cachedFolders", "cachedTags", "cachedPortfolios", "selectedPortfolioId", "cachedHomeRecent", "cachedHomeFavorites", "collapsedFolders", "librarySort", "libraryView", "libraryGrouping", "libraryAllPortfolios", "homeViews", "cachedSharedPortfolios", "librarySharedView"];
 			chrome.storage.local.get(keys, (data) => {
 				this.apiKey = data.apiKey || null;
 				this.user = data.cachedUser || null;
@@ -679,11 +702,17 @@ class LinkPocketApp {
 				// Folders are expanded by default: only the closed ones are stored,
 				// so a folder created later shows up open rather than hidden.
 				this.collapsedFolders = new Set(data.collapsedFolders || []);
-				// Restore the library view exactly as the user left it.
-				if (["all", "recent", "favorites"].includes(data.libraryFilter)) this.linksFilter = data.libraryFilter;
+				// Restore the library view as the user left it — the "See all"
+				// filter aside, which is a detour, not a setting.
 				if (["recent", "alpha", "alphaDesc", "clicks"].includes(data.librarySort)) this.linksSort = data.librarySort;
 				if (LIBRARY_VIEWS.includes(data.libraryView)) this.linksView = data.libraryView;
+				if (LIBRARY_GROUPINGS.includes(data.libraryGrouping)) this.linksGrouping = data.libraryGrouping;
+				// Before 1.2.1 the "list" view also meant "no folders": keep that
+				// look for whoever had picked it, until they choose a grouping.
+				else if (data.libraryView === "list") this.linksGrouping = "flat";
 				this.allLibraries = data.libraryAllPortfolios === true;
+				this.sharedPortfolios = data.cachedSharedPortfolios || [];
+				this.sharedViewId = data.librarySharedView || null;
 				for (const section of Object.keys(this.homeViews)) {
 					if (HOME_VIEWS.includes(data.homeViews?.[section])) this.homeViews[section] = data.homeViews[section];
 				}
@@ -708,7 +737,7 @@ class LinkPocketApp {
 		this.apiKey = null;
 		this.user = null;
 		return new Promise((resolve) => {
-			chrome.storage.local.remove(["apiKey", "cachedUser", "cachedFolders", "cachedTags", "cachedPortfolios", "selectedPortfolioId", "cachedHomeRecent", "cachedHomeFavorites", "collapsedFolders", "libraryFilter", "librarySort", "libraryView", "libraryAllPortfolios", "homeViews"], resolve);
+			chrome.storage.local.remove(["apiKey", "cachedUser", "cachedFolders", "cachedTags", "cachedPortfolios", "selectedPortfolioId", "cachedHomeRecent", "cachedHomeFavorites", "collapsedFolders", "libraryFilter", "librarySort", "libraryView", "libraryGrouping", "libraryAllPortfolios", "homeViews", "cachedSharedPortfolios", "librarySharedView"], resolve);
 		});
 	}
 
@@ -727,10 +756,13 @@ class LinkPocketApp {
 					this.links = [];
 					this.linksFilter = "all";
 					this.linksSort = "recent";
+					this.linksGrouping = LIBRARY_GROUPINGS[0];
 					this.linksView = LIBRARY_VIEWS[0];
 					this.linksLoaded = false;
 					this.allLibraries = false;
 					this.libraryFolders = new Map();
+					this.sharedPortfolios = [];
+					this.sharedViewId = null;
 					this.homeViews = { favorites: HOME_VIEWS[0], recent: HOME_VIEWS[0] };
 					this.homeRecent = [];
 					this.homeFavorites = [];
@@ -761,7 +793,8 @@ class LinkPocketApp {
 
 		let response;
 		try {
-			const headers = { "Content-Type": "application/json", Accept: "application/json" };
+			// The API answers (AI output, error messages) in the extension's language
+			const headers = { "Content-Type": "application/json", Accept: "application/json", "Accept-Language": this.currentLang };
 			if (options.auth !== false && this.apiKey) {
 				headers.Authorization = `Bearer ${this.apiKey}`;
 			}
@@ -877,16 +910,27 @@ class LinkPocketApp {
 	 * the API does not expose portfolios yet — the picker then stays hidden).
 	 */
 	async fetchPortfolios() {
+		const withShared = this.settings.showSharedLibraries !== false;
 		try {
-			const res = await this.apiRequest("/portfolios");
-			this.portfolios = res?.data || res || [];
-			this.cacheSession({ cachedPortfolios: this.portfolios });
+			const res = await this.apiRequest(withShared ? "/portfolios?include_shared=1" : "/portfolios");
+			const all = res?.data || res || [];
+			// The save destinations stay the user's own libraries; an older API
+			// ignores include_shared and flags nothing, so everything is owned.
+			this.portfolios = all.filter((p) => !p.shared);
+			this.sharedPortfolios = all.filter((p) => p.shared);
+			this.cacheSession({ cachedPortfolios: this.portfolios, cachedSharedPortfolios: this.sharedPortfolios });
 		} catch {
 			/* keep cached portfolios */
 		}
+		if (!withShared) this.sharedPortfolios = [];
+		// A shared library that is gone (unshared, setting off) stops filtering
+		if (this.sharedViewId && !this.sharedPortfolios.some((p) => p.id == this.sharedViewId)) {
+			this.sharedViewId = null;
+			this.cacheSession({ librarySharedView: null });
+		}
 		this.reconcileSelectedPortfolio();
 		this.renderPortfolioSelect();
-		this.renderPortfolioBar();
+		this.renderLibraryChips();
 	}
 
 	/** Keep the persisted selection valid: fall back to the default portfolio. */
@@ -1355,8 +1399,9 @@ class LinkPocketApp {
 	 * Honour the "open in a new tab" preference. The popup cannot simply let the
 	 * anchor navigate: with target="_self" the page would load inside the popup
 	 * itself, so the current tab is driven through the tabs API either way.
+	 * `closePanel` also closes the side panel (search result opened with Enter).
 	 */
-	openLink(url, linkId = null) {
+	openLink(url, linkId = null, { closePanel = false } = {}) {
 		const href = this.safeHref(url);
 		if (!href) return;
 
@@ -1364,8 +1409,9 @@ class LinkPocketApp {
 		if (this.settings.openInNewTab === false) chrome.tabs.update({ url: href });
 		else chrome.tabs.create({ url: href });
 
-		// The side panel stays beside the page; only the popup is done here
+		// The side panel stays beside the page unless asked; the popup is done here
 		if (!IS_SIDE_PANEL) window.close();
+		else if (closePanel) closeSidePanel(this.windowId);
 	}
 
 	/**
@@ -1401,22 +1447,20 @@ class LinkPocketApp {
 		}
 
 		this.renderCurrentSiteCard();
-		// The context menu target wins over the active tab — they differ as soon
-		// as the user right-clicked a link rather than the page itself.
-		if (this.settings.autoGetSelection && !this.pendingLink) this.autoFillCurrentTab();
 	}
 
 	/**
-	 * The button that jumps to the save tab, already filled in. It exists twice
-	 * — on the home screen, and in the library for when the home tab is off —
-	 * and both copies always show the same page.
+	 * The "add current site" button. It exists twice — in the library (jumps to
+	 * the add tab, filled in) and on top of the add form (fills it) — and both
+	 * copies always show the same page.
 	 */
-	renderCurrentSiteCard({ form = true } = {}) {
+	renderCurrentSiteCard() {
 		// Side panel without host access: the tab may well be savable, the panel
 		// just cannot read it yet — the card turns into the permission request.
 		const needsAccess = !this.currentTab && !this.pageAccess;
 		const cards = [
 			{ btn: "addCurrentBtn", url: "addCurrentUrl", img: "addCurrentFavicon" },
+			{ btn: "addCurrentFormBtn", url: "addCurrentFormUrl", img: "addCurrentFormFavicon" },
 		];
 
 		for (const ids of cards) {
@@ -1451,43 +1495,6 @@ class LinkPocketApp {
 			img.nextElementSibling.style.display = "none";
 		}
 
-		if (form) this.renderSaveFormAvailability();
-	}
-
-	/**
-	 * The save tab exists to capture the page the user is on. On an internal
-	 * page there is nothing to capture, so the form is greyed out and the
-	 * preview card carries the same message as the home button — rather than
-	 * letting the user fill in a form that ends on "URL required".
-	 */
-	renderSaveFormAvailability() {
-		const savable = !!this.currentTab || !!this.pendingLink;
-		const card = document.getElementById("currentPageCard");
-		const title = document.getElementById("currentPageTitle");
-		const url = document.getElementById("currentPageUrl");
-		const form = document.getElementById("linkForm");
-		if (!card || !form) return;
-
-		card.classList.toggle("is-unavailable", !savable);
-		form.classList.toggle("form-disabled", !savable);
-
-		// Native controls stop responding; the custom pickers are divs, so the
-		// class above is what makes them inert.
-		form.querySelectorAll("input, textarea, select, button").forEach((el) => {
-			el.disabled = !savable;
-		});
-
-		if (!savable) {
-			title.textContent = this.t("currentSiteUnavailable");
-			url.textContent = this.t(this.pageAccess ? "currentSiteUnavailableHint" : "allowPageAccessHint");
-			const favicon = document.getElementById("currentFavicon");
-			favicon.style.display = "none";
-			favicon.nextElementSibling.style.display = "flex";
-			return;
-		}
-
-		// Re-enabling must not resurrect AI buttons the plan or quota forbids
-		this.updateAiUI();
 	}
 
 	/**
@@ -1501,40 +1508,49 @@ class LinkPocketApp {
 		document.getElementById("linkUrl").value = pending.url;
 		document.getElementById("linkTitle").value = pending.title || "";
 
-		document.getElementById("currentPageTitle").textContent = pending.title || pending.url;
-		document.getElementById("currentPageUrl").textContent = pending.url;
-
-		const favicon = document.getElementById("currentFavicon");
-		favicon.src = this.faviconUrlFor(pending.url);
-		favicon.style.display = "";
-		favicon.nextElementSibling.style.display = "none";
-
-		this.renderSaveFormAvailability();
 		this.completeMetaFromApi(pending.url);
 		this.focusElement("linkTitle");
 	}
 
-	autoFillCurrentTab() {
+	/** "Add current site": the form takes the page the user is on. */
+	fillFromCurrentTab() {
 		const tab = this.currentTab;
 		if (!tab) return;
-		this.saveFormTouched = false;
 
 		document.getElementById("linkUrl").value = tab.url;
 		document.getElementById("linkTitle").value = tab.title || "";
-
-		// Update page preview card
-		document.getElementById("currentPageTitle").textContent = tab.title || tab.url;
-		document.getElementById("currentPageUrl").textContent = tab.url;
-
-		// Try to load favicon
-		const faviconImg = document.getElementById("currentFavicon");
-		faviconImg.src = this.faviconUrlFor(tab.url);
-		faviconImg.style.display = "";
-		faviconImg.nextElementSibling.style.display = "none";
+		document.getElementById("linkDescription").value = "";
 
 		// EXT-33: complete title/description from the page's real meta
 		// tags, without ever blocking the instant tab.title prefill.
 		this.completeMetaFromApi(tab.url);
+	}
+
+	/**
+	 * An address typed or pasted by hand: complete a missing scheme, put the
+	 * host name as a provisional title, then ask the API for the real title and
+	 * description. Favicon, screenshot and indexing follow on the server once
+	 * the link is saved, as for any link.
+	 */
+	completeTypedUrl() {
+		const urlInput = document.getElementById("linkUrl");
+		let value = urlInput.value.trim();
+		if (!value) return;
+		if (!/^[a-z][a-z0-9+.-]*:/i.test(value)) value = `https://${value}`;
+		urlInput.value = value;
+
+		let host;
+		try {
+			const parsed = new URL(value);
+			if (!/^https?:$/.test(parsed.protocol) || !parsed.hostname.includes(".")) return;
+			host = parsed.hostname;
+		} catch {
+			return;
+		}
+
+		const titleInput = document.getElementById("linkTitle");
+		if (!titleInput.value.trim()) titleInput.value = host;
+		this.completeMetaFromApi(value);
 	}
 
 	/**
@@ -1588,7 +1604,7 @@ class LinkPocketApp {
 		});
 
 		// The save tab has its own library picker in the form
-		this.renderPortfolioBar();
+		this.renderLibraryChips();
 
 		if (tab === "library") {
 			// Favorites and recent links head the library
@@ -1652,8 +1668,17 @@ class LinkPocketApp {
 		const { recentCount, favoritesCount } = this.settings;
 		const shown = this.linksFilter === "all";
 
-		this.renderHomeSection("homeFavoritesSection", "homeFavoritesList", shown ? this.homeFavorites.slice(0, favoritesCount) : [], this.homeViews.favorites);
+		this.renderHomeSection("homeFavoritesSection", "homeFavoritesList", shown ? this.homeFavorites.slice(0, favoritesCount) : [], this.homeViews.favorites, { shortcuts: true });
 		this.renderHomeSection("homeRecentSection", "homeRecentList", shown ? this.homeRecent.slice(0, recentCount) : [], this.homeViews.recent);
+	}
+
+	/**
+	 * The favorites the keys 1–9 open: the ones on screen, in their order —
+	 * exactly those carrying a number badge.
+	 */
+	favoriteShortcutTargets() {
+		if (this.linksFilter !== "all") return [];
+		return this.homeFavorites.slice(0, Math.min(this.settings.favoritesCount, FAVORITE_SHORTCUTS));
 	}
 
 	setHomeView(section, view) {
@@ -1664,7 +1689,7 @@ class LinkPocketApp {
 	}
 
 	/** Returns whether the section ended up visible. */
-	renderHomeSection(sectionId, listId, links, view = HOME_VIEWS[0]) {
+	renderHomeSection(sectionId, listId, links, view = HOME_VIEWS[0], { shortcuts = false } = {}) {
 		const section = document.getElementById(sectionId);
 		const visible = links.length > 0;
 		section.classList.toggle("hidden", !visible);
@@ -1672,7 +1697,7 @@ class LinkPocketApp {
 		// Always rewrite the list, even when hidden: leaving stale cards behind
 		// would show yesterday's links the next time the section reappears.
 		const list = document.getElementById(listId);
-		list.replaceChildren(...links.map((link) => this.createLinkCard(link)));
+		list.replaceChildren(...links.map((link, i) => this.createLinkCard(link, { shortcut: shortcuts && i < FAVORITE_SHORTCUTS ? i + 1 : null })));
 		for (const mode of HOME_VIEWS.slice(1)) list.classList.toggle(`view-${mode}`, view === mode);
 		section.querySelectorAll("[data-home-view]").forEach((btn) => {
 			btn.setAttribute("aria-pressed", String(btn.dataset.homeView === view));
@@ -1689,7 +1714,8 @@ class LinkPocketApp {
 	 * links saved before portfolios existed.
 	 */
 	scoped(params = {}) {
-		if (this.showingAllLibraries()) return params;
+		if (this.showingAllLibraries()) return this.sharedPortfolios.length ? { ...params, include_shared: 1 } : params;
+		if (this.sharedViewId) return { ...params, portfolio_id: this.sharedViewId };
 		if (this.portfolios.length > 1 && this.selectedPortfolioId) {
 			return { ...params, portfolio_id: this.selectedPortfolioId };
 		}
@@ -1698,22 +1724,43 @@ class LinkPocketApp {
 
 	/** "All libraries" is only a choice when there are several to merge. */
 	showingAllLibraries() {
-		return this.allLibraries && this.portfolios.length > 1;
+		return this.allLibraries && !this.sharedViewId && this.viewLibraries().length > 1;
 	}
 
-	/** The switcher only earns its space when there is something to switch to. */
-	renderPortfolioBar() {
-		const bar = document.getElementById("portfolioBar");
-		const select = document.getElementById("globalPortfolioSelect");
-		const multiple = this.portfolios.length > 1;
+	/** Every library the lists can show: the user's own, then the shared ones. */
+	viewLibraries() {
+		return [...this.portfolios, ...this.sharedPortfolios];
+	}
 
-		bar.classList.toggle("hidden", !multiple || this.activeTab === "save");
-		if (!multiple) return;
+	/**
+	 * The library filter, as badges under "Add current site" — only when there
+	 * is a choice. A shared library carries an icon and its owner's name.
+	 */
+	renderLibraryChips() {
+		const wrap = document.getElementById("libraryChips");
+		if (!wrap) return;
+		const multiple = this.viewLibraries().length > 1;
+		wrap.classList.toggle("hidden", !multiple);
+		if (!multiple) {
+			wrap.innerHTML = "";
+			return;
+		}
 
-		const all = `<option value="${ALL_LIBRARIES}">${this.escapeHtml(this.t("allLibraries"))}</option>`;
-		select.innerHTML = all + this.portfolios.map((p) => `<option value="${p.id}">${this.escapeHtml(p.name)}</option>`).join("");
-		if (this.allLibraries) select.value = ALL_LIBRARIES;
-		else if (this.selectedPortfolioId) select.value = String(this.selectedPortfolioId);
+		const active = this.showingAllLibraries() ? ALL_LIBRARIES : String(this.sharedViewId || this.selectedPortfolioId);
+		const chip = (value, label, { icon = "", title = "" } = {}) => {
+			const on = value === active;
+			const tip = title ? ` title="${this.escapeHtml(title)}"` : "";
+			const glyph = icon ? `<span class="material-symbols-outlined">${icon}</span>` : "";
+			return `<button type="button" class="library-chip${on ? " is-active" : ""}" role="radio" aria-checked="${on}" data-library="${this.escapeHtml(value)}"${tip}>${glyph}<span class="library-chip-label">${this.escapeHtml(label)}</span></button>`;
+		};
+		wrap.setAttribute("aria-label", this.t("libraries"));
+		wrap.innerHTML = [
+			chip(ALL_LIBRARIES, this.t("allLibraries")),
+			...this.portfolios.map((p) => chip(String(p.id), p.name)),
+			...this.sharedPortfolios.map((p) =>
+				chip(String(p.id), p.name, { icon: "folder_shared", title: p.owner_name ? this.t("sharedBy").replace("{name}", p.owner_name) : "" }),
+			),
+		].join("");
 	}
 
 	/**
@@ -1749,22 +1796,89 @@ class LinkPocketApp {
 			this.renderPortfolioSelect();
 		}
 
-		this.renderPortfolioBar();
+		this.renderLibraryChips();
 
 		if (idChanged) {
 			await this.fetchFolders();
 			this.renderFolderList(document.getElementById("folderSearch")?.value || "");
 		}
 
-		// Another save destination while every library is listed leaves the
-		// lists as they are: only a change of scope refreshes them.
-		if (!allChanged && this.allLibraries) return;
+		// Another save destination while every library (or a shared one) is
+		// listed leaves the lists as they are: only a change of scope refreshes them.
+		if (!allChanged && (this.allLibraries || this.sharedViewId)) return;
 
 		this.homeLoaded = false;
 		this.linksLoaded = false;
 
 		await this.loadHome({ force: true });
 		if (this.activeTab === "library") await this.loadLibrary();
+	}
+
+	/**
+	 * A badge of the library filter. Own libraries go through selectPortfolio()
+	 * (they are also the save destination); a shared one only scopes the lists.
+	 */
+	async selectLibraryView(value) {
+		const shared = this.sharedPortfolios.find((p) => String(p.id) === String(value));
+		if (shared) {
+			if (this.sharedViewId === shared.id) return;
+			this.sharedViewId = shared.id;
+			this.cacheSession({ librarySharedView: shared.id });
+			if (this.allLibraries) {
+				this.allLibraries = false;
+				this.cacheSession({ libraryAllPortfolios: false });
+			}
+			this.renderLibraryChips();
+			await this.reloadScopedLists();
+			return;
+		}
+
+		const target = value === ALL_LIBRARIES ? ALL_LIBRARIES : parseInt(value, 10);
+		if (!this.sharedViewId) return this.selectPortfolio(target);
+
+		// Back from a shared library: when the badge names the scope already
+		// stored, selectPortfolio() sees no change — reload here instead.
+		this.sharedViewId = null;
+		this.cacheSession({ librarySharedView: null });
+		const unchanged = target === ALL_LIBRARIES ? this.allLibraries : !this.allLibraries && target === this.selectedPortfolioId;
+		if (!unchanged) return this.selectPortfolio(target);
+		this.renderLibraryChips();
+		await this.reloadScopedLists();
+	}
+
+	/** Home sections and library, fetched again for a new scope. */
+	async reloadScopedLists() {
+		this.homeLoaded = false;
+		this.linksLoaded = false;
+		await this.loadHome({ force: true });
+		if (this.activeTab === "library") await this.loadLibrary();
+	}
+
+	/** The setting just changed: list (or drop) the shared libraries, then the links. */
+	async applySharedLibrariesSetting() {
+		await this.fetchPortfolios();
+		await this.reloadScopedLists();
+	}
+
+	/** Folder tree of one library, kept with the others in `libraryFolders`. */
+	async fetchLibraryFolders(portfolioId) {
+		try {
+			const res = await this.apiRequest(`/categories?portfolio_id=${encodeURIComponent(portfolioId)}`);
+			this.libraryFolders.set(portfolioId, res?.data || res || []);
+		} catch {
+			/* keep the previous tree: its links fall under "no folder" at worst */
+		}
+	}
+
+	/** Folders of the library the list shows, when it shows a single one. */
+	viewFolders() {
+		return this.sharedViewId ? this.libraryFolders.get(this.sharedViewId) || [] : this.folders;
+	}
+
+	/** Favorites need write access: a read-only shared library has no toggle. */
+	canFavorite(link) {
+		const shared = this.sharedPortfolios.find((p) => p.id === link.portfolio_id);
+		return !shared || shared.role !== "read";
 	}
 
 	// ─── Library ─────────────────────────────────────────────────────────────
@@ -1782,7 +1896,13 @@ class LinkPocketApp {
 			// The tab can be opened before syncSession has fetched the folder
 			// tree; without it every link would land under "no folder". All
 			// libraries at once need the folder tree of each of them.
-			const folders = this.showingAllLibraries() ? this.fetchAllLibraryFolders() : this.folders.length ? Promise.resolve() : this.fetchFolders();
+			const folders = this.showingAllLibraries()
+				? this.fetchAllLibraryFolders()
+				: this.sharedViewId
+					? this.fetchLibraryFolders(this.sharedViewId)
+					: this.folders.length
+						? Promise.resolve()
+						: this.fetchFolders();
 			const [res] = await Promise.all([this.fetchLinks(params), folders]);
 			this.links = res?.data || res || [];
 			this.renderLinks(this.links);
@@ -1808,7 +1928,7 @@ class LinkPocketApp {
 	 */
 	async fetchAllLibraryFolders() {
 		const entries = await Promise.all(
-			this.portfolios.map(async (portfolio) => {
+			this.viewLibraries().map(async (portfolio) => {
 				if (portfolio.id === this.selectedPortfolioId && this.folders.length) return [portfolio.id, this.folders];
 				try {
 					const res = await this.apiRequest(`/categories?portfolio_id=${encodeURIComponent(portfolio.id)}`);
@@ -1841,8 +1961,10 @@ class LinkPocketApp {
 		const empty = document.getElementById("linksEmpty");
 
 		list.querySelectorAll(".folder-group, .link-card").forEach((el) => el.remove());
-		list.classList.toggle("view-compact", this.linksView === "compact");
-		list.classList.toggle("view-list", this.linksView === "list");
+		for (const mode of LIBRARY_VIEWS.slice(1)) list.classList.toggle(`view-${mode}`, this.linksView === mode);
+		// "Recent" is always flat; otherwise the grouping picker decides
+		const flat = this.linksFilter === "recent" || this.linksGrouping === "flat";
+		list.classList.toggle("grouped", !flat);
 
 		if (!links || links.length === 0) {
 			empty.style.display = "";
@@ -1862,15 +1984,16 @@ class LinkPocketApp {
 			return;
 		}
 
-		// List mode: one flat list in the picked order, each link once
-		if (this.linksView === "list") {
+		// Flat: every link of every folder in one list, in the picked order,
+		// each link once (a link in two folders is listed twice when grouped)
+		if (flat) {
 			this.sortLinks(links).forEach((link) => list.insertBefore(this.createLinkCard(link), empty));
 			list.style.opacity = "1";
 			return;
 		}
 
 		const sorted = this.sortLinks(links);
-		const nodes = this.showingAllLibraries() ? this.createLibraryGroups(sorted) : this.createFolderGroups(sorted, this.folders, 0, UNFILED_ID);
+		const nodes = this.showingAllLibraries() ? this.createLibraryGroups(sorted) : this.createFolderGroups(sorted, this.viewFolders(), 0, UNFILED_ID);
 
 		nodes.forEach((node) => list.insertBefore(node, empty));
 		list.style.opacity = "1";
@@ -1901,12 +2024,13 @@ class LinkPocketApp {
 	 * still show up, under "no folder".
 	 */
 	createLibraryGroups(links) {
-		const byLibrary = new Map(this.portfolios.map((p) => [p.id, []]));
+		const libraries = this.viewLibraries();
+		const byLibrary = new Map(libraries.map((p) => [p.id, []]));
 		const strays = [];
 		for (const link of links) (byLibrary.get(link.portfolio_id) || strays).push(link);
 
 		const nodes = [];
-		for (const portfolio of this.portfolios) {
+		for (const portfolio of libraries) {
 			const own = byLibrary.get(portfolio.id);
 			if (!own.length) continue;
 			const children = this.createFolderGroups(own, this.libraryFolders.get(portfolio.id) || [], 1, `${UNFILED_ID}:${portfolio.id}`);
@@ -2073,8 +2197,11 @@ class LinkPocketApp {
 		return /^https?:\/\//i.test(url || "") ? url : null;
 	}
 
-	/** One row, shared by the library list and both home sections. */
-	createLinkCard(link) {
+	/**
+	 * One row, shared by the library list and both home sections. `shortcut`
+	 * (1–9) adds the number badge of a favorite the keyboard opens.
+	 */
+	createLinkCard(link, { shortcut = null } = {}) {
 		const href = this.safeHref(link.url);
 		const card = document.createElement("a");
 		card.href = href || "#";
@@ -2096,7 +2223,11 @@ class LinkPocketApp {
 			? `<span class="material-symbols-outlined link-fav-icon" style="font-variation-settings:'FILL' 1">bookmark</span>`
 			: "";
 
+		const favLabel = this.escapeHtml(this.t(link.is_favorite ? "removeFromFavorites" : "addToFavorites"));
+		const shortcutHtml = shortcut ? `<kbd class="link-shortcut">${Number(shortcut)}</kbd>` : "";
+
 		card.innerHTML = `
+                ${shortcutHtml}
                 <div class="link-favicon-wrap">${faviconHtml}</div>
                 <div class="link-info">
                     <div class="link-title">${this.escapeHtml(link.title || link.url)}</div>
@@ -2105,10 +2236,68 @@ class LinkPocketApp {
                         ${favIcon}
                     </div>
                 </div>
+                ${this.canFavorite(link) ? `<span class="link-fav-toggle${link.is_favorite ? " is-on" : ""}" role="button" tabindex="0" data-fav-toggle title="${favLabel}" aria-label="${favLabel}" aria-pressed="${link.is_favorite ? "true" : "false"}"><span class="material-symbols-outlined">bookmark</span></span>` : ""}
                 <span class="material-symbols-outlined link-card-open">open_in_new</span>
             `;
 
 		return card;
+	}
+
+	// ─── Favorites ───────────────────────────────────────────────────────────
+
+	/** Every list holding a copy of the link — they must all agree. */
+	linkCopies(id) {
+		return [this.links, this.homeRecent, this.homeFavorites, this.paletteResults]
+			.flatMap((list) => list || [])
+			.filter((link) => String(link.id) === String(id));
+	}
+
+	/**
+	 * Add to / remove from the favorites (per user, on the server). The flag
+	 * flips everywhere at once — optimistic, so the click answers even on a
+	 * slow network — and flips back if the server refuses. A new favorite then
+	 * refetches the section, to take its place in the server's order.
+	 */
+	async toggleLinkFavorite(linkId) {
+		const copies = this.linkCopies(linkId);
+		const was = copies[0]?.is_favorite === true;
+		const before = { links: this.links, homeFavorites: this.homeFavorites };
+
+		const apply = (value) => {
+			for (const link of copies) link.is_favorite = value;
+			if (!value) {
+				const others = (list) => list.filter((link) => String(link.id) !== String(linkId));
+				this.homeFavorites = others(this.homeFavorites);
+				// "See all" favorites: a link taken out leaves the list
+				if (this.linksFilter === "favorites") this.links = others(this.links);
+			}
+			this.renderHome();
+			if (this.linksLoaded) this.renderLinks(this.links);
+		};
+
+		apply(!was);
+
+		try {
+			await this.toggleFavorite(linkId);
+		} catch (err) {
+			for (const link of copies) link.is_favorite = was;
+			this.links = before.links;
+			this.homeFavorites = before.homeFavorites;
+			this.renderHome();
+			if (this.linksLoaded) this.renderLinks(this.links);
+			if (err.status === 401) {
+				await this.forgetSession();
+				this.showScreen("loginScreen");
+				this.showToast(this.t("sessionExpired"), "error");
+				return;
+			}
+			this.showToast(err.message || this.t("favoriteFailed"), "error");
+			return;
+		}
+
+		this.cacheSession({ cachedHomeRecent: this.homeRecent, cachedHomeFavorites: this.homeFavorites });
+		this.showToast(this.t(was ? "removedFromFavorites" : "addedToFavorites"));
+		if (!was) this.loadHome({ force: true });
 	}
 
 	// ─── Command palette ─────────────────────────────────────────────────────
@@ -2119,12 +2308,21 @@ class LinkPocketApp {
 		document.getElementById("globalSearchInput").setAttribute("aria-expanded", "true");
 	}
 
+	/** Closing also drops the search still waiting or in flight, so nothing reopens it. */
 	closePalette() {
+		clearTimeout(this.paletteDebounce);
+		this.paletteRequestId++;
 		this.paletteOpen = false;
 		this.paletteResults = [];
 		this.paletteIndex = -1;
 		document.getElementById("commandPalette").classList.add("hidden");
 		document.getElementById("globalSearchInput").setAttribute("aria-expanded", "false");
+	}
+
+	/** Typing waits for a short pause before searching. */
+	queuePaletteSearch(query) {
+		clearTimeout(this.paletteDebounce);
+		this.paletteDebounce = setTimeout(() => this.runPaletteSearch(query), 250);
 	}
 
 	/**
@@ -2145,7 +2343,7 @@ class LinkPocketApp {
 
 		let links = [];
 		try {
-			const res = await this.fetchLinks({ search: query, per_page: 8 });
+			const res = await this.fetchLinks({ search: query, per_page: 8, ...(this.sharedPortfolios.length ? { include_shared: 1 } : {}) });
 			links = (res?.data || res || []).slice(0, 8);
 		} catch (err) {
 			if (requestId !== this.paletteRequestId) return;
@@ -2219,9 +2417,14 @@ class LinkPocketApp {
 		document.querySelector(".palette-item.active")?.scrollIntoView({ block: "nearest" });
 	}
 
-	openPaletteSelection() {
+	/** `byEnter`: the "close after a search" setting only follows the keyboard. */
+	openPaletteSelection({ byEnter = false } = {}) {
 		const link = this.paletteResults[this.paletteIndex];
-		this.openLink(link?.url, link?.id);
+		if (!link) return;
+		// The choice is made: the result list goes away, also in the side panel
+		// that stays open beside the page.
+		this.closePalette();
+		this.openLink(link.url, link.id, { closePanel: byEnter && this.settings.closeAfterSearch !== false });
 	}
 
 	// ─── Save form ────────────────────────────────────────────────────────────
@@ -2230,17 +2433,11 @@ class LinkPocketApp {
 		document.getElementById("linkForm").reset();
 		this.selectedTags = [];
 		this.selectedFolder = null;
-		// The context menu target has been dealt with: follow the tab again
+		// The context menu target has been dealt with
 		this.pendingLink = null;
-		this.saveFormTouched = false;
 		this.renderPortfolioSelect(); // form.reset() blanks the native select
 		this.renderSelectedFolder();
 		this.renderSelectedTags();
-		// Dropping the pending link can turn the form back into "nothing to save"
-		this.renderSaveFormAvailability();
-		if (this.settings.autoGetSelection) {
-			this.autoFillCurrentTab();
-		}
 	}
 
 	// ─── Portfolio picker ────────────────────────────────────────────────────
@@ -2612,21 +2809,22 @@ class LinkPocketApp {
 			});
 		});
 
-		// ── Save the page the user is on (home, and library when home is off) ──
+		// ── Add the page the user is on (library, and on top of the add form) ──
+		// The add tab opens empty; only these buttons fill it with the page.
 		const addCurrent = () => {
 			if (!this.currentTab && !this.pageAccess) return this.requestPageAccess();
 			if (!this.currentTab) return;
-			// Fill the form even when auto-fill is off: the intent is explicit here.
-			this.autoFillCurrentTab();
+			this.fillFromCurrentTab();
 			this.switchTab("save");
 			this.focusElement("linkTitle");
 		};
 		document.getElementById("addCurrentBtn").addEventListener("click", addCurrent);
+		document.getElementById("addCurrentFormBtn").addEventListener("click", addCurrent);
 
-		// ── Library switcher ──
-		document.getElementById("globalPortfolioSelect").addEventListener("change", (e) => {
-			const value = e.target.value;
-			this.selectPortfolio(value === ALL_LIBRARIES ? ALL_LIBRARIES : parseInt(value, 10));
+		// ── Library filter (badges) ──
+		document.getElementById("libraryChips").addEventListener("click", (e) => {
+			const chip = e.target.closest("[data-library]");
+			if (chip) this.selectLibraryView(chip.dataset.library);
 		});
 
 		// ── Library: collapse / expand a folder ──
@@ -2641,6 +2839,14 @@ class LinkPocketApp {
 		document.addEventListener("click", (e) => {
 			const card = e.target.closest(".link-card");
 			if (!card) return;
+			// The bookmark button on the card toggles the favorite, never opens
+			const favToggle = e.target.closest("[data-fav-toggle]");
+			if (favToggle) {
+				e.preventDefault();
+				e.stopPropagation();
+				this.toggleLinkFavorite(card.dataset.linkId);
+				return;
+			}
 			if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) {
 				this.trackClick(card.dataset.linkId);
 				return;
@@ -2651,7 +2857,37 @@ class LinkPocketApp {
 		// Middle click opens the anchor in a background tab: count it too
 		document.addEventListener("auxclick", (e) => {
 			const card = e.target.closest(".link-card");
-			if (card && e.button === 1) this.trackClick(card.dataset.linkId);
+			if (card && e.button === 1 && !e.target.closest("[data-fav-toggle]")) this.trackClick(card.dataset.linkId);
+		});
+		// The toggle is focusable inside the link: Enter / Space must not open it
+		document.addEventListener("keydown", (e) => {
+			const favToggle = e.target.closest?.("[data-fav-toggle]");
+			if (!favToggle || (e.key !== "Enter" && e.key !== " ")) return;
+			e.preventDefault();
+			e.stopPropagation();
+			this.toggleLinkFavorite(favToggle.closest(".link-card").dataset.linkId);
+		});
+
+		// ── Keys 1–9 open the favorites carrying that number, as on the web
+		// app's home page. The search field has the focus on open: while it is
+		// empty a digit is a shortcut, once something is typed it is text.
+		document.addEventListener("keydown", (e) => {
+			if (!/^[1-9]$/.test(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
+			if (this.activeTab !== "library" || document.getElementById("appScreen").classList.contains("hidden")) return;
+			const el = document.activeElement;
+			const search = document.getElementById("globalSearchInput");
+			const typing = el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
+			if (typing && !(el === search && !search.value)) return;
+			const link = this.favoriteShortcutTargets()[Number(e.key) - 1];
+			if (!link) return;
+			e.preventDefault();
+			this.openLink(link.url, link.id);
+		});
+
+		// ── "Back" after a "See all": the whole library again ──
+		document.getElementById("libraryBackBtn").addEventListener("click", () => {
+			this.setLinksFilter("all");
+			document.getElementById("libraryScroll").scrollTop = 0;
 		});
 
 		// ── "See all": the library below switches to that filter ──
@@ -2659,6 +2895,17 @@ class LinkPocketApp {
 			const viewBtn = e.target.closest("[data-home-view]");
 			if (viewBtn) {
 				this.setHomeView(viewBtn.dataset.homeSection, viewBtn.dataset.homeView);
+				return;
+			}
+			// Library toolbar: display mode, folders or flat list
+			const libraryView = e.target.closest(".library-tools [data-view]");
+			if (libraryView) {
+				this.setLinksView(libraryView.dataset.view);
+				return;
+			}
+			const grouping = e.target.closest("[data-grouping]");
+			if (grouping) {
+				this.setLinksGrouping(grouping.dataset.grouping);
 				return;
 			}
 			const more = e.target.closest("[data-goto-filter]");
@@ -2715,12 +2962,10 @@ class LinkPocketApp {
 			}
 		});
 
-		// ── Save form ──
-		// Typed by the user (programmatic fills fire no event): the side panel
-		// then stops replacing the form when the active tab changes.
-		document.getElementById("linkForm").addEventListener("input", () => {
-			this.saveFormTouched = true;
-		});
+		// ── Add form ──
+		// Any address can be added by hand: complete it once typed or pasted
+		// ("change" fires when the field is left)
+		document.getElementById("linkUrl").addEventListener("change", () => this.completeTypedUrl());
 
 		// AI buttons (Pro+ — visibility handled by updateAiUI)
 		document.getElementById("aiDescriptionBtn").addEventListener("click", () => this.aiGenerateDescription());
@@ -2757,8 +3002,16 @@ class LinkPocketApp {
 				const portfolioId = this.selectedFolder?.portfolio_id || this.selectedPortfolioId;
 				if (portfolioId) body.portfolio_id = portfolioId;
 
-				await this.createLink(body);
-				this.showToast(this.t("linkSaved") || "Link saved!");
+				const created = await this.createLink(body);
+
+				// Into the favorites: a second call, which the API has always had
+				let favoriteFailed = false;
+				const newId = (created?.data || created)?.id;
+				if (document.getElementById("linkFavorite").checked && newId) {
+					await this.toggleFavorite(newId).catch(() => (favoriteFailed = true));
+				}
+				if (favoriteFailed) this.showToast(this.t("savedNotFavorite"), "error");
+				else this.showToast(this.t("linkSaved") || "Link saved!");
 				this.resetSaveForm();
 
 				// The new link belongs at the top of both lists
@@ -2788,18 +3041,16 @@ class LinkPocketApp {
 		const searchInput = document.getElementById("globalSearchInput");
 		const clearBtn = document.getElementById("globalSearchClear");
 		const palette = document.getElementById("commandPalette");
-		let debounce;
 
 		searchInput.addEventListener("input", () => {
 			const val = searchInput.value.trim();
 			clearBtn.classList.toggle("hidden", !val);
-			clearTimeout(debounce);
 
 			if (!val) {
 				this.closePalette();
 				return;
 			}
-			debounce = setTimeout(() => this.runPaletteSearch(val), 250);
+			this.queuePaletteSearch(val);
 		});
 
 		searchInput.addEventListener("keydown", (e) => {
@@ -2814,9 +3065,9 @@ class LinkPocketApp {
 
 			if (e.key === "Enter") {
 				e.preventDefault();
-				clearTimeout(debounce);
+				clearTimeout(this.paletteDebounce);
 				if (this.paletteOpen && this.paletteIndex >= 0) {
-					this.openPaletteSelection();
+					this.openPaletteSelection({ byEnter: true });
 				} else if (searchInput.value.trim()) {
 					this.runPaletteSearch(searchInput.value.trim());
 				}
@@ -2853,7 +3104,6 @@ class LinkPocketApp {
 		});
 
 		clearBtn.addEventListener("click", () => {
-			clearTimeout(debounce);
 			searchInput.value = "";
 			clearBtn.classList.add("hidden");
 			this.closePalette();
@@ -2865,17 +3115,15 @@ class LinkPocketApp {
 			this.retryConnection();
 		});
 
-		// ── Library: options menu (filter, sort order, display mode) ──
+		// ── Library: sort menu ──
 		const viewMenu = document.getElementById("viewMenu");
 		const viewMenuBtn = document.getElementById("viewMenuBtn");
 		viewMenuBtn.addEventListener("click", () => this.toggleViewMenu(viewMenu.classList.contains("hidden")));
 		viewMenu.addEventListener("click", (e) => {
-			const item = e.target.closest("[data-filter], [data-sort], [data-view]");
+			const item = e.target.closest("[data-sort]");
 			if (!item) return;
 			this.toggleViewMenu(false);
-			if (item.dataset.filter) this.setLinksFilter(item.dataset.filter);
-			else if (item.dataset.sort) this.setLinksSort(item.dataset.sort);
-			else if (item.dataset.view) this.setLinksView(item.dataset.view);
+			this.setLinksSort(item.dataset.sort);
 		});
 		document.addEventListener("click", (e) => {
 			if (!e.target.closest(".view-menu-wrap")) this.toggleViewMenu(false);
@@ -2940,7 +3188,6 @@ class LinkPocketApp {
 
 		const sameDataset = this.datasetShared(this.linksFilter, filter);
 		this.linksFilter = filter;
-		this.cacheSession({ libraryFilter: this.linksFilter });
 		this.renderLibraryControls();
 		this.renderHome();
 
@@ -2963,6 +3210,15 @@ class LinkPocketApp {
 		if (this.linksLoaded) this.renderLinks(this.links);
 	}
 
+	/** Folders or one flat list — a re-render of the rows already held. */
+	setLinksGrouping(grouping) {
+		if (grouping === this.linksGrouping || !LIBRARY_GROUPINGS.includes(grouping)) return;
+		this.linksGrouping = grouping;
+		this.cacheSession({ libraryGrouping: this.linksGrouping });
+		this.renderLibraryControls();
+		if (this.linksLoaded) this.renderLinks(this.links);
+	}
+
 	/** Display mode — a re-render of the rows already held. */
 	setLinksView(view) {
 		if (view === this.linksView || !LIBRARY_VIEWS.includes(view)) return;
@@ -2973,27 +3229,33 @@ class LinkPocketApp {
 	}
 
 	/**
-	 * Reflect the stored filter, sort and display mode into the options menu,
-	 * and sum them up on its button so the list never looks unexplained.
+	 * Reflect the library state into its toolbar: the "back" row after a
+	 * "See all", the current sort on the menu button, the pressed grouping and
+	 * display mode. "Recent" is a flat timeline: no grouping to pick there.
 	 */
 	renderLibraryControls() {
 		const menu = document.getElementById("viewMenu");
-		const check = (attribute, current) => {
-			let label = "";
-			menu.querySelectorAll(`[${attribute}]`).forEach((item) => {
-				const on = item.getAttribute(attribute) === current;
-				item.setAttribute("aria-checked", String(on));
-				if (on) label = item.querySelector("[data-i18n]").textContent.trim();
-			});
-			return label;
-		};
+		let sortLabel = "";
+		menu.querySelectorAll("[data-sort]").forEach((item) => {
+			const on = item.dataset.sort === this.linksSort;
+			item.setAttribute("aria-checked", String(on));
+			if (on) sortLabel = item.querySelector("[data-i18n]").textContent.trim();
+		});
+		document.getElementById("viewMenuSummary").textContent = sortLabel;
 
-		const filter = check("data-filter", this.linksFilter);
-		const sort = check("data-sort", this.linksSort);
-		const view = check("data-view", this.linksView);
+		const filtered = this.linksFilter !== "all";
+		document.getElementById("libraryBackRow").classList.toggle("hidden", !filtered);
+		document.getElementById("libraryFilterTitle").textContent = filtered ? this.t(this.linksFilter === "favorites" ? "favorites" : "recent") : "";
 
-		document.getElementById("viewMenuSummary").textContent = [filter, sort, view].join(" · ");
-		document.getElementById("viewMenuBtn").classList.toggle("filtered", this.linksFilter !== "all");
+		const grouping = document.getElementById("libraryGrouping");
+		grouping.classList.toggle("hidden", this.linksFilter === "recent");
+		grouping.querySelectorAll("[data-grouping]").forEach((btn) => {
+			btn.setAttribute("aria-pressed", String(btn.dataset.grouping === this.linksGrouping));
+		});
+		document.querySelectorAll(".library-tools [data-view]").forEach((btn) => {
+			btn.setAttribute("aria-pressed", String(btn.dataset.view === this.linksView));
+		});
+		document.querySelector(".library-tools-sep").classList.toggle("hidden", this.linksFilter === "recent");
 	}
 }
 

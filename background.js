@@ -187,6 +187,7 @@ async function postLink(endpoint, apiKey, body, language) {
                 headers: {
                     'Content-Type': 'application/json',
                     Accept: 'application/json',
+                    'Accept-Language': language,
                     Authorization: `Bearer ${apiKey}`,
                 },
                 body: JSON.stringify(body),

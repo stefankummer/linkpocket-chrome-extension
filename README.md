@@ -70,9 +70,9 @@ Réglage **Ouvrir LinkPocket dans** (`settings.openMode`, `"popup"` par défaut 
   réclame le lien en attente dès qu'il est écrit (`storage.onChanged`).
 - **Le panneau reste ouvert** — ouvrir un lien ou enregistrer ne le ferme pas
   (retour à la Bibliothèque après une sauvegarde). Il suit l'onglet actif
-  (`tabs.onActivated` / `onUpdated`) et remet à jour la carte « Ajouter le site
-  actuel » et le formulaire, sauf si l'utilisateur a commencé à le remplir ou
-  qu'un lien du menu contextuel est en attente.
+  (`tabs.onActivated` / `onUpdated`) et remet à jour les boutons « Ajouter le site
+  actuel ». Le formulaire, lui, ne bouge pas : il ne contient que ce que
+  l'utilisateur a choisi.
 - **Accès aux pages** — `activeTab` ne vaut que pour l'onglet du clic. Le panneau
   demande donc une fois les hôtes optionnels `https://*/*` et `http://*/*`
   (`optional_host_permissions`, aucun avertissement à l'installation) : tant
@@ -82,7 +82,7 @@ Réglage **Ouvrir LinkPocket dans** (`settings.openMode`, `"popup"` par défaut 
 ## Onglets
 
 Deux onglets dans la barre du bas : **Bibliothèque**, l'écran de démarrage, et
-**Sauvegarder**. Le popup ouvre sur Bibliothèque, sauf quand un lien est en
+**Ajouter**. Le popup ouvre sur Bibliothèque, sauf quand un lien est en
 attente (voir Menu contextuel).
 
 ## Haut de la bibliothèque (ex-écran d'accueil)
@@ -90,44 +90,74 @@ attente (voir Menu contextuel).
 La Bibliothèque est une seule colonne qui défile (`#libraryScroll`) :
 
 1. le bouton **Ajouter le site actuel**, qui remplit le formulaire avec l'onglet
-   courant et bascule sur Sauvegarder. Il est désactivé sur les pages non
+   courant et bascule sur Ajouter. Il est désactivé sur les pages non
    enregistrables (tout ce qui n'est pas `http(s)`) ;
-2. **Favoris** puis **Récents** (derniers liens enregistrés), alimentés par
-   `/api/links` et limités à la bibliothèque choisie dans le sélecteur
+2. les **badges de bibliothèque** (voir Bibliothèques multiples) ;
+3. **Favoris** puis **Récents** (derniers liens enregistrés), alimentés par
+   `/api/links` et limités à la bibliothèque choisie dans les badges
    (« Toutes les bibliothèques » les prend toutes). Chacune se dimensionne dans
    les réglages par un dropdown de 0 à 10 ; **0 masque la section** et n'émet
    aucune requête. Les deux listes sont mises en cache (`cachedHomeRecent`,
-   `cachedHomeFavorites`) pour s'afficher avant la réponse du réseau. Elles ne
-   s'affichent qu'avec le filtre **Tous** : filtrée sur Favoris ou Récents, la
-   liste du dessous les montre déjà. « Voir tout » passe la liste sur ce filtre ;
+   `cachedHomeFavorites`) pour s'afficher avant la réponse du réseau. Elles
+   s'effacent après un « Voir tout », qui passe la liste du dessous sur
+   Favoris ou Récents : la barre d'outils gagne alors une ligne **← Retour**
+   (suivie du nom de la liste) qui ramène à la bibliothèque entière. Ce filtre
+   est un détour, pas un réglage : il n'est pas mémorisé, chaque ouverture
+   repart de la bibliothèque complète ;
    chaque section a son mode d'affichage, choisi par les 4 icônes de son
    en-tête et mémorisé (`homeViews`) : Normal, Compact, Liste (texte seul, sans
    favicon) ou Icônes (grille de favicons, titre sur deux lignes, complet au
    survol) ;
-3. la barre de filtres, collée en haut de la colonne au défilement
+4. la barre d'outils, collée en haut de la colonne au défilement
    (`position: sticky`), puis les liens.
 
+Les favoris affichés portent un numéro de 1 à 9 : **les touches 1 à 9 les
+ouvrent**, comme sur la page d'accueil de la web app (`favoriteShortcutTargets()`).
+La recherche a le focus à l'ouverture : tant qu'elle est vide, un chiffre est un
+raccourci ; dès qu'on y a tapé quelque chose, c'est du texte. Ailleurs qu'un
+champ de saisie, les chiffres restent des raccourcis.
+
 L'ancien réglage « Afficher toutes les bibliothèques » (`homeAllLibraries`) est
-supprimé au chargement des réglages : le sélecteur de bibliothèque le remplace.
+supprimé au chargement des réglages : le filtre de bibliothèque le remplace.
 
 ## Bibliothèques multiples
 
-Un sélecteur apparaît sous la recherche **dès qu'il y a plus d'une bibliothèque**,
-affiché sur la Bibliothèque (l'onglet Sauvegarder garde le sien dans
-le formulaire ; les deux passent par `selectPortfolio()`, donc ils ne peuvent pas
-diverger). La bibliothèque courante est persistée dans `chrome.storage.local`
-(`selectedPortfolioId`) et rouverte au lancement suivant. Avec une seule
-bibliothèque, aucun `portfolio_id` n'est envoyé — ce qui laisse remonter les liens
-enregistrés avant l'existence des bibliothèques.
+Le filtre de bibliothèque est une rangée de **badges sous « Ajouter le site
+actuel »** (`#libraryChips`, `renderLibraryChips()`), affichée **dès qu'il y a
+plus d'une bibliothèque** à montrer. Choisir une de ses propres bibliothèques
+passe par `selectPortfolio()`, comme le sélecteur du formulaire de l'onglet
+Ajouter : les deux ne peuvent pas diverger. La bibliothèque courante est
+persistée dans `chrome.storage.local` (`selectedPortfolioId`) et rouverte au
+lancement suivant. Avec une seule bibliothèque à soi, aucun `portfolio_id` n'est
+envoyé — ce qui laisse remonter les liens enregistrés avant l'existence des
+bibliothèques.
 
-Le sélecteur commence par **Toutes les bibliothèques** (`ALL_LIBRARIES`,
-persisté dans `libraryAllPortfolios`) : les favoris, les récents et la Bibliothèque
-n'envoient plus de `portfolio_id` (`scoped()`), et la Bibliothèque groupe les liens par
+Le premier badge est **Toutes les bibliothèques** (`ALL_LIBRARIES`, persisté dans
+`libraryAllPortfolios`) : les favoris, les récents et la Bibliothèque n'envoient
+plus de `portfolio_id` (`scoped()`), et la Bibliothèque groupe les liens par
 bibliothèque, chacune avec son arbre de dossiers (un `GET /categories` par
 bibliothèque, `fetchAllLibraryFolders()` — l'API ne renvoie les dossiers que
 d'une bibliothèque à la fois). `selectedPortfolioId` reste la bibliothèque de
 destination du formulaire : y choisir une autre bibliothèque (`keepAll`) ne quitte
 pas « Toutes les bibliothèques ».
+
+### Bibliothèques partagées
+
+Le réglage **Afficher les bibliothèques partagées avec moi**
+(`showSharedLibraries`, activé par défaut) ajoute les bibliothèques qu'une équipe
+partage avec l'utilisateur : `GET /portfolios?include_shared=1` les renvoie
+marquées `shared`, avec le `role` et `owner_name` (infobulle « Partagée par… » du
+badge, icône `folder_shared`). Elles servent de **filtre seulement**, jamais de
+destination d'enregistrement (`sharedPortfolios`, à part de `portfolios`) :
+- un badge partagé pose `sharedViewId` (persisté dans `librarySharedView`) ;
+  `scoped()` envoie alors son `portfolio_id`, et ses dossiers viennent de
+  `fetchLibraryFolders()` ;
+- « Toutes les bibliothèques » et la recherche envoient `include_shared=1` ;
+- une bibliothèque en lecture seule n'a pas de bouton favori (`canFavorite()` :
+  l'API répond 403).
+
+Une bibliothèque partagée qui disparaît (partage retiré, réglage désactivé) cesse
+d'être le filtre au `fetchPortfolios()` suivant.
 
 ## Avatar
 
@@ -137,26 +167,46 @@ Le popup affiche le même avatar que le site : `GET /api/user` renvoie
 sur les initiales. Le chemin relatif est résolu contre l'hôte de l'API, et une
 image injoignable retombe sur l'initiale plutôt que de laisser un rond vide.
 
-## Filtres, tri et affichage de la bibliothèque
+## Barre d'outils de la bibliothèque
 
-Un seul bouton sous le sélecteur de bibliothèque résume le réglage en cours
-(« Tous · Plus récents · Normal », en orange dès qu'un filtre restreint la liste)
-et ouvre un menu à trois sections — côte à côte, puces et tri ne tenaient plus
-dans les 400 px du popup :
+Une ligne, de gauche à droite (1.2.1 — l'ancien menu « Filtrer, trier et
+afficher » ne tenait plus) :
 
-- **Afficher** : Tous, Récents (les 30 derniers, liste à plat) ou Favoris
-  (`?favorite=1`, seul filtre qui relance une requête) ;
-- **Trier par** : Plus récents, A-Z, Z-A, Plus consultés — côté client, à
-  l'intérieur de chaque dossier, sans requête ;
-- **Affichage** : Normal (cartes), Compact (une ligne par lien, petite favicon,
-  domaine après le titre) ou Liste (lignes de texte sans favicon, à plat, sans
-  dossiers, chaque lien une seule fois).
+- **Trier** : un bouton qui affiche l'ordre en cours et ouvre un menu — Plus
+  récents, A-Z, Z-A, Plus consultés. Côté client, à l'intérieur de chaque
+  dossier, sans requête. À l'ouverture (`toggleViewMenu()`), la colonne défile
+  pour amener la barre en haut ; une bibliothèque trop courte pour ça ouvre le
+  menu vers le haut s'il y a plus de place au-dessus. `Échap` ou un clic ailleurs
+  le ferme ;
+- **Dossiers / Tous les liens** : l'arbre des dossiers (par défaut) ou une seule
+  liste à plat, chaque lien une seule fois. Masqué sur Récents, toujours à plat ;
+- **Affichage** : les 4 icônes des favoris et des récents — Normal (cartes),
+  Compact (une ligne, petite favicon, domaine après le titre), Liste (texte seul)
+  et Icônes (grille de favicons ; avec les dossiers, chaque dossier est sa propre
+  grille).
 
-Les trois choix sont persistés (`libraryFilter`, `librarySort`, `libraryView`).
-À l'ouverture du menu (`toggleViewMenu()`), la colonne défile pour amener la
-barre en haut ; une bibliothèque trop courte pour ça ouvre le menu vers le haut
-s'il y a plus de place au-dessus. Sa hauteur reste bornée à la colonne ; `Échap`
-ou un clic ailleurs le ferme.
+Tri, regroupement et affichage sont mémorisés (`librarySort`, `libraryGrouping`,
+`libraryView`). Avant 1.2.1, l'affichage Liste supprimait aussi les dossiers :
+un `libraryView` à `list` sans `libraryGrouping` stocké démarre donc à plat.
+`libraryFilter` n'est plus lu (il est seulement effacé à la déconnexion).
+
+## Favoris depuis l'extension
+
+- **Sur chaque lien** : un marque-page apparaît au survol, à gauche de l'icône
+  d'ouverture (plein = favori). Le clic passe par `POST /links/{id}/favorite`, que
+  l'API a toujours eu. Mise à jour optimiste : toutes les copies du lien (liste,
+  favoris, récents, palette) changent aussitôt et reviennent en arrière si l'API
+  refuse ; un nouveau favori relance ensuite la section Favoris pour prendre sa
+  place dans l'ordre du serveur. Retiré pendant un « Voir tout » des favoris, le
+  lien quitte la liste.
+- **À l'enregistrement** : l'interrupteur « Ajouter aux favoris » du formulaire.
+  Le lien est créé, puis basculé par le même appel — deux requêtes, mais aucune
+  dépendance à une version récente de l'API. Si la seconde échoue, le lien reste
+  enregistré et un message le dit.
+
+Le toggle de l'API exige le droit de modifier le lien (`update`) : sur une
+bibliothèque partagée en lecture seule, il répond 403 et l'état revient en
+arrière (la web app, elle, n'exige que la lecture).
 
 ## Réglages
 
@@ -168,19 +218,23 @@ de l'utilisateur. La destination de sauvegarde rapide est un brouillon
 (`quickSaveDraft`) : choisir une bibliothèque remet le dossier à zéro, et les deux
 sont enregistrés ensemble.
 
-## Onglet Sauvegarder — page non enregistrable
+## Onglet Ajouter
 
-Sur une page interne (`chrome://`, `about:`, tout ce qui n'est pas `http(s)`), il
-n'y a rien à capturer : la carte d'aperçu affiche le même message que le bouton
-d'accueil et **le formulaire est grisé et inerte**. `renderSaveFormAvailability()`
-pose `disabled` sur les contrôles natifs et `.form-disabled` sur le formulaire —
-cette classe coupe `pointer-events`, seul moyen de neutraliser les pickers de
-dossier et de tags, qui sont des `div`. Les boutons IA suivent le même état :
-`fetchAiPlan()` répond après `loadCurrentTab()` et les réactiverait sinon au
-milieu d'un formulaire grisé.
+L'onglet s'ouvre **vide** : on peut y ajouter n'importe quelle adresse, pas
+seulement la page affichée. Il n'est pré-rempli que par :
 
-Conséquence assumée : la saisie manuelle d'un lien est elle aussi bloquée sur ces
-pages.
+- le bouton **Ajouter le site actuel**, présent deux fois — en haut de la
+  Bibliothèque (bascule sur Ajouter) et en haut du formulaire (le remplit) ;
+  `renderCurrentSiteCard()` tient les deux copies à jour, désactivées sur une
+  page non enregistrable (tout ce qui n'est pas `http(s)`) ;
+- le menu contextuel « Sauvegarder dans LinkPocket » (lien en attente).
+
+Une adresse tapée ou collée à la main est complétée quand on quitte le champ
+(`completeTypedUrl()`) : `https://` ajouté s'il manque, le nom d'hôte comme titre
+provisoire, puis titre et description réels via `/links/fetch-meta`. Favicon,
+capture et indexation suivent côté serveur à l'enregistrement, comme pour tout
+lien. L'ancien réglage « Remplir automatiquement avec les infos de la page »
+(`autoGetSelection`) n'existe plus.
 
 ## Menu contextuel
 
@@ -190,7 +244,7 @@ n'est stocké :
 - **Sauvegarder dans LinkPocket** — dépose la cible dans `chrome.storage.local`
   (`pendingUrl`, `pendingTitle`, `pendingAt`) puis ouvre le popup. Celui-ci
   réclame ce lien au démarrage (`consumePendingLink()`) et **ouvre directement
-  sur l'onglet Sauvegarder pré-rempli**, au lieu de l'accueil. Le lien en attente
+  sur l'onglet Ajouter pré-rempli**, au lieu de l'accueil. Le lien en attente
   périme après `PENDING_LINK_TTL` (60 s) : `openPopup()` peut être refusé par le
   navigateur, et une cible oubliée ne doit pas détourner une ouverture manuelle
   ultérieure.
@@ -259,14 +313,17 @@ s'ouvre en surcouche avec les 8 meilleurs résultats (`/api/links?search=`), le 
 recherché surligné :
 
 - `↑` / `↓` déplacent la sélection (elle boucle) ;
-- `↵` ouvre le lien sélectionné dans un nouvel onglet et ferme le popup ;
+- `↵` ouvre le lien sélectionné dans un nouvel onglet et ferme le popup ; dans le
+  panneau latéral, qui peut rester ouvert, la palette se referme (un clic aussi) ;
 - `Échap` ferme la palette, une seconde fois vide le champ ;
 - survoler une ligne déplace aussi la sélection clavier, pour que `↵` ouvre
   toujours ce qui est sous le curseur.
 
 Les réponses hors délai sont ignorées via un compteur de requête, donc une réponse
-lente ne peut pas écraser les résultats d'une frappe plus récente. La Bibliothèque
-n'est plus pilotée par ce champ : elle garde son propre menu de filtres.
+lente ne peut pas écraser les résultats d'une frappe plus récente. Fermer la palette
+avance ce compteur et annule la recherche en attente : rien ne la rouvre ensuite.
+La Bibliothèque n'est plus pilotée par ce champ : elle garde son propre menu de
+filtres.
 
 ## Piège CSS
 
